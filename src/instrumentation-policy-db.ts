@@ -10,6 +10,8 @@
  *  - لاگ فقط رویدادِ بسته است: هرگز رشتهٔ اتصال، مقدارِ env یا متنِ خطای پایگاه (ممکن است نشانی/کاربر داشته باشد)؛ فقط کدِ کوتاهِ خطا.
  *  - `release` (شکستِ بوت) و `close` (خاموشیِ تمیز) هر دو استخر را (یک بار) می‌بندند: برخلافِ استخرِ مشترک، دیگری آن را نمی‌خواند و نبستنش اتصالِ نشتی است.
  *  - `pool.on("error")` همیشه نصب است؛ بدونِ آن، قطعِ یک اتصالِ بی‌کارِ پایگاه (ری‌استارت، لغوِ نقش) فرایند را با رویدادِ کنترل‌نشده می‌اندازد.
+ *  - **کلاینتِ اجاره‌شده (ADR-0085):** `pg-pool` هنگامِ اجاره شنوندهٔ کلاینت را برمی‌دارد؛ خطای اتصالِ اجاره‌شده بینِ دو دستور بدونِ شنوندهٔ کلاینتی فرایند را می‌اندازد.
+ *    درایورِ واقعی `watchClients` دارد (شنوندهٔ دائمیِ `connect` ⇒ `error`ِ کلاینت)؛ هر دو مسیر به **یک** گزارشگرِ حذفِ‌تکرار می‌رسند و همان رویدادِ `pool.error` را (فقط کدِ کوتاه) لاگ می‌کنند.
  * فقط سیم‌کشی است؛ رفتار با PostgreSQL واقعی در `tooling/tool-policy-dedicated-pool.pg.test.ts` سنجیده می‌شود.
  */
 
@@ -42,6 +44,11 @@ export type PolicyPoolLike = Readonly<{
 export type PolicyPoolDriver = Readonly<{
   createPool: (options: PolicyPoolOptions) => PolicyPoolLike;
   wrap: (pool: PolicyPoolLike) => unknown;
+  /**
+   * اختیاری: خطای کلاینتِ **اجاره‌شده** را به `onError` می‌رساند (استخرِ `pg`: `connect` ⇒ `client.on("error")`).
+   * درایورِ بدونِ آن (آزمونِ ساختگی) فقط مسیرِ بی‌کار را دارد. اگر بپرتابد، استخر بسته می‌شود و بازکننده شکست می‌خورد (شکست‌بسته).
+   */
+  watchClients?: (pool: PolicyPoolLike, onError: (error: unknown) => void) => void;
 }>;
 
 export type OpenedPolicyDatabase = Readonly<{ db: unknown; close: () => Promise<void>; release: () => void }>;
@@ -61,6 +68,14 @@ export const nodePostgresDriver = async (): Promise<PolicyPoolDriver> => {
   return {
     createPool: (options) => new Pool({ ...options }) as unknown as PolicyPoolLike,
     wrap: (pool) => drizzle(pool as never),
+    watchClients: (pool, onError) => {
+      // `pg.Pool` رویدادِ `connect` را با هر کلاینتِ تازه می‌فرستد؛ شنوندهٔ `error` روی کلاینت دائمی است و با اجاره/بازگشت برداشته نمی‌شود.
+      (pool as unknown as { on: (event: "connect", listener: (client: unknown) => void) => unknown }).on("connect", (client) => {
+        if (typeof client === "object" && client !== null && typeof (client as { on?: unknown }).on === "function") {
+          (client as { on: (event: "error", listener: (error: unknown) => void) => unknown }).on("error", onError);
+        }
+      });
+    },
   };
 };
 
@@ -112,8 +127,16 @@ export function selectPolicyDatabaseOpener(config: SelectPolicyOpenerConfig): Po
       connectionTimeoutMillis: POLICY_CONNECT_TIMEOUT_MS,
       application_name: POLICY_APPLICATION_NAME,
     });
-    pool.on("error", (e) => safeLog(log, { type: "pool.error", code: safeCode(e) }));
-    const db = driver.wrap(pool);
+    // یک شیءِ خطا که به هر دو شنونده (استخر و کلاینت) می‌رسد فقط یک‌بار لاگ می‌شود؛ خطاهای مجزا (حتی هم‌کد) جدا لاگ می‌شوند.
+    const seen = new WeakSet<object>();
+    const report = (e: unknown): void => {
+      if (typeof e === "object" && e !== null) {
+        if (seen.has(e)) return;
+        seen.add(e);
+      }
+      safeLog(log, { type: "pool.error", code: safeCode(e) });
+    };
+    pool.on("error", report);
     let ended: Promise<void> | null = null;
     const end = (): Promise<void> => {
       if (ended === null) {
@@ -129,6 +152,14 @@ export function selectPolicyDatabaseOpener(config: SelectPolicyOpenerConfig): Po
       }
       return ended;
     };
+    try {
+      driver.watchClients?.(pool, report);
+    } catch (e) {
+      // نگهبانِ نیمه‌نصب = استخرِ بی‌پناه؛ شکست‌بسته (استخر را می‌بندیم و همان خطا می‌رود بالا ⇒ DATABASE_UNAVAILABLE).
+      void end().catch(() => undefined);
+      throw e;
+    }
+    const db = driver.wrap(pool);
     safeLog(log, { type: "pool.opened", mode: "dedicated" });
     return { db, close: end, release: () => void end().catch(() => undefined) };
   };

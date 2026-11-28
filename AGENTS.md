@@ -26,6 +26,7 @@ DATABASE_URL=… npm run policy:grants -- verify --role=NAME   # حقوقِ نق
 # ترتیبِ استقرارِ نقش‌ها (migrate ← CREATE ROLE ← grants apply ← grants verify ← برنامه) و عیب‌یابیِ میزبان: docs/runbooks/tool-policy-roles.md (ADR-0082)
 POLICY_DATABASE_URL=…   # (اختیاری) رشتهٔ اتصالِ نقشِ زمانِ اجرا فقط برای میزبانِ سیاستِ ابزار؛ نبود ⇒ استخرِ مشترکِ امروز؛ نامعتبر ⇒ شکست‌بسته، هرگز بازگشت به استخرِ مشترک (ADR-0083)
 # هر استخرِ `pg` باید شنوندهٔ `error` داشته باشد (وگرنه قطعِ اتصال فرایند را می‌اندازد): استخرِ مشترکِ `@/db` از `installPoolErrorGuard` (`src/db/pool-error-guard.ts`) استفاده می‌کند؛ لاگ فقط `{scope:"db",type:"db.pool.error",code}` (ADR-0084)
+# استخرِ اختصاصیِ میزبانِ سیاست (`POLICY_DATABASE_URL`) هم خطای کلاینتِ اجاره‌شده را می‌گیرد: `watchClients` در `src/instrumentation-policy-db.ts` (شنوندهٔ `connect` ⇒ `error`ِ کلاینت؛ گزارشگرِ حذفِ‌تکرار؛ شکست‌بسته)؛ لاگ همان `pool.error` با کدِ کوتاه (ADR-0085)
 ```
 
 ## قواعد (خلاصه؛ جزئیات در ADR-0001)
