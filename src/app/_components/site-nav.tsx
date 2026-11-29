@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/late-payment", label: "تأخیر تأدیه" },
   { href: "/inheritance", label: "سهم‌الارث" },
   { href: "/kb-schema", label: "شمای دانش" },
+  { href: "/citations", label: "راستی‌آزمایی ارجاع" },
 ] as const;
 
 export function SiteNav() {

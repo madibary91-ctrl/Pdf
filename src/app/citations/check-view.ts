@@ -1,0 +1,210 @@
+/**
+ * مدل نمایشِ «میز راستی‌آزمایی ارجاع» (ADR-0086) — منطقِ خالصِ صفحهٔ `/citations`.
+ * فقط مصرف‌کنندهٔ رابطِ عمومیِ `citation-verifier`، `legal-kb-schema` و `jalali-date` است؛ هیچ قانون، ماده یا حکمی از خودش ندارد.
+ * اصول (همان اصلِ ماژول: «ارجاع نامعتبر هرگز خروجی نمی‌شود»):
+ *  - **فقط `accepted` سبز/زرد است.** هر حکم/وضعیتِ دیگر رد و قرمز/هشدار نشان داده می‌شود؛ فهرستِ برچسب‌ها `Record` کامل است تا
+ *    افزودنِ حکمِ تازه به ماژول بدونِ برچسب در زمانِ کامپایل بشکند.
+ *  - **بخش‌بندیِ متن اثبات‌پذیر است:** الحاقِ همهٔ بخش‌ها = متنِ اصلی. اگر بازه‌ها با متن نخوانند (هم‌پوشان، خارج از متن، ناهمخوان)
+ *    نتیجه خطا است و هیچ «پاک/سبزی» نمایش داده نمی‌شود.
+ *  - **متنِ پاک‌سازی‌شده دوباره راستی‌آزمایی می‌شود**؛ اگر هنوز ارجاعِ ردشده دارد، به‌جای نمایشِ آن خطا برمی‌گردد (کمربندِ دوم).
+ *  - «هیچ ارجاعی شناسایی نشد» با «همه معتبرند» یکی نیست: حالتِ جدا (`none`) با هشدارِ محدودیت‌های شناسایی.
+ *  - حالتِ «تأییدنشده هم بپذیر» فقط برای بازبینیِ داخلی است؛ پیش‌فرض خاموش (ADR-0003)، و نتیجه‌اش همیشه با برچسبِ «تأییدنشده» می‌آید.
+ */
+import { checkText, redactRejected, type MentionStatus, type TextCheck, type VerdictCode } from "@/modules/citation-verifier";
+import { buildCorpusIndex, loadCorpusFromJson, type CorpusIndex, type CorpusIssue } from "@/modules/legal-kb-schema";
+import { formatJalaliDate, gregorianToJalali, jalaliToGregorian, parseJalaliDate } from "@/modules/jalali-date";
+import { err, ok, type Result } from "@/modules/shared-types";
+
+/** سقفِ طولِ متنِ ورودی؛ پردازش در مرورگر است و متنِ بسیار بلند صفحه را قفل می‌کند. */
+export const MAX_CHECK_TEXT_CHARS = 20_000;
+
+export type Tone = "ok" | "warn" | "risk";
+
+/** برچسبِ فارسیِ هر حکمِ نهایی (فهرستِ بسته؛ `Record` کامل). */
+export const VERDICT_LABEL: Readonly<Record<VerdictCode, string>> = {
+  valid: "معتبر و تأییدشده",
+  "unverified-source": "منبعِ تأییدنشده",
+  "unknown-document": "سند در پایگاه نیست",
+  "unknown-article": "ماده در پایگاه نیست",
+  "unknown-subpart": "تبصره/بند در پایگاه نیست",
+  "not-yet-in-force": "هنوز لازم‌الاجرا نبوده",
+  "no-longer-in-force": "دیگر معتبر نیست",
+  gap: "شکافِ اعتبار",
+  "quote-mismatch": "نقل‌قول نمی‌خواند",
+  malformed: "شکلِ ارجاع نامعتبر",
+};
+
+/** برچسبِ فارسیِ وضعیتِ شناساییِ ارجاع در متنِ آزاد (پیش از سنجش با پایگاه). */
+export const MENTION_STATUS_LABEL: Readonly<Record<MentionStatus, string>> = {
+  resolved: "شناسایی‌شده",
+  "no-document": "بدونِ نامِ قانون",
+  "ambiguous-document": "نامِ قانونِ مبهم",
+  "unknown-document": "قانونِ ناشناخته",
+  malformed: "شمارهٔ نامعتبر",
+  "unsupported-form": "شکلِ پشتیبانی‌نشده",
+};
+
+export type MentionItem = Readonly<{
+  index: number;
+  text: string;
+  accepted: boolean;
+  tone: Tone;
+  /** برچسبِ کوتاهِ نتیجه (حکم یا وضعیتِ شناسایی). */
+  label: string;
+  /** توضیحِ فارسیِ ماژول (حکم یا دلیلِ شناسایی)؛ از خودِ ماژول می‌آید. */
+  detail: string;
+  /** بازهٔ اعتبارِ نسخهٔ منطبق به‌صورتِ متنِ جلالی (اگر ارجاع به نسخه‌ای واقعی رسیده). */
+  validity: string | null;
+  /** نسخه‌ای که تطبیق یافته هنوز حقوقدان تأیید نکرده است. */
+  unverifiedEvidence: boolean;
+}>;
+
+export type Segment =
+  | Readonly<{ kind: "plain"; text: string }>
+  | Readonly<{ kind: "mention"; text: string; item: MentionItem }>;
+
+export type CheckSummary = "none" | "all-accepted" | "has-rejected";
+
+export type CheckView = Readonly<{
+  summary: CheckSummary;
+  counts: Readonly<{ total: number; accepted: number; rejected: number }>;
+  segments: readonly Segment[];
+  items: readonly MentionItem[];
+  /** متنِ بدونِ ارجاعِ ردشده؛ فقط وقتی دوباره‌راستی‌آزمایی‌اش پاک بود. */
+  redacted: string;
+}>;
+
+export type CheckInput = Readonly<{
+  corpusJson: string;
+  /** تاریخِ جلالیِ سنجش، مثلاً `1404/05/10`. */
+  jalaliDate: string;
+  text: string;
+  allowUnverified: boolean;
+  /** سندِ پیش‌فرضِ ارجاع‌های بدونِ نامِ قانون؛ خالی = ندارد. */
+  defaultDocumentId: string;
+}>;
+
+export type CheckFailure =
+  | Readonly<{ kind: "corpus"; issues: readonly CorpusIssue[] }>
+  | Readonly<{ kind: "date" | "input" | "internal"; message: string }>;
+
+const fail = <E>(error: E): Result<never, E> => ({ ok: false, error });
+const pad = (n: number, w: number): string => String(n).padStart(w, "0");
+
+/** تاریخِ جلالیِ متنی → ISO میلادی (`YYYY-MM-DD`)، با پیامِ فارسیِ خطا. */
+export function jalaliTextToIso(text: string): Result<string> {
+  const p = parseJalaliDate(text);
+  if (!p.ok) return err(p.error.code, p.error.message);
+  const g = jalaliToGregorian(p.value);
+  if (!g.ok) return err(g.error.code, g.error.message);
+  return ok(`${pad(g.value.year, 4)}-${pad(g.value.month, 2)}-${pad(g.value.day, 2)}`);
+}
+
+/** ISO میلادی → متنِ جلالی برای نمایش؛ اگر نشد همان ISO (هرگز نمی‌پرتابد). */
+export function isoToJalaliText(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (m === null) return iso;
+  const j = gregorianToJalali({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) });
+  if (!j.ok) return iso;
+  const f = formatJalaliDate(j.value);
+  return f.ok ? f.value : iso;
+}
+
+function validityText(from: string, to: string | null): string {
+  return to === null
+    ? `از ${isoToJalaliText(from)} تا کنون`
+    : `از ${isoToJalaliText(from)} تا ${isoToJalaliText(to)} (روزِ پایان دیگر معتبر نیست)`;
+}
+
+function toItems(check: TextCheck): readonly MentionItem[] {
+  return check.mentions.map((c, index): MentionItem => {
+    const { mention, verdict } = c;
+    if (verdict === null) {
+      // شناسایی‌نشده/نسبت‌ناپذیر: همیشه رد (شکست‌به‌سمت‌ایمنی).
+      return { index, text: mention.text, accepted: false, tone: "risk", label: MENTION_STATUS_LABEL[mention.status], detail: mention.reason, validity: null, unverifiedEvidence: false };
+    }
+    // پذیرش فقط وقتی هر دو منبعِ حقیقت (نتیجهٔ متن و حکم) هم‌نظرند.
+    const accepted = c.accepted && verdict.accepted;
+    const ev = verdict.evidence;
+    const unverifiedEvidence = ev !== null && !ev.verified;
+    const tone: Tone = accepted ? (unverifiedEvidence ? "warn" : "ok") : verdict.code === "unverified-source" ? "warn" : "risk";
+    return {
+      index,
+      text: mention.text,
+      accepted,
+      tone,
+      label: VERDICT_LABEL[verdict.code],
+      detail: verdict.message,
+      validity: ev === null ? null : validityText(ev.validFrom, ev.validTo),
+      unverifiedEvidence,
+    };
+  });
+}
+
+/** بخش‌بندیِ اثبات‌پذیر: الحاقِ بخش‌ها دقیقاً متنِ اصلی است، وگرنه خطا. */
+export function buildSegments(text: string, check: TextCheck, items: readonly MentionItem[]): Result<readonly Segment[]> {
+  const order = check.mentions.map((c, i) => ({ c, i })).sort((a, b) => a.c.mention.start - b.c.mention.start);
+  const out: Segment[] = [];
+  let cursor = 0;
+  for (const { c, i } of order) {
+    const { start, end, text: mt } = c.mention;
+    const item = items[i];
+    if (item === undefined || !Number.isInteger(start) || !Number.isInteger(end) || start < cursor || end <= start || end > text.length || text.slice(start, end) !== mt) {
+      return err("INVALID_INPUT", "بازهٔ ارجاع‌های یافت‌شده با متن نمی‌خواند؛ نتیجه نمایش داده نمی‌شود.");
+    }
+    if (start > cursor) out.push({ kind: "plain", text: text.slice(cursor, start) });
+    out.push({ kind: "mention", text: mt, item });
+    cursor = end;
+  }
+  if (cursor < text.length) out.push({ kind: "plain", text: text.slice(cursor) });
+  return ok(out);
+}
+
+/** پایگاه را از JSON می‌سازد؛ مسائلِ اعتبارسنجی را برمی‌گرداند. */
+export function indexFromJson(corpusJson: string): Result<CorpusIndex, readonly CorpusIssue[]> {
+  const loaded = loadCorpusFromJson(corpusJson);
+  if (!loaded.ok) return fail(loaded.error);
+  return ok(buildCorpusIndex(loaded.value));
+}
+
+/** موتورِ راستی‌آزمایی؛ فقط برای آزمونِ کمربندِ دوم تزریق‌پذیر است (پیش‌فرض: خودِ ماژول). */
+export type CheckEngine = Readonly<{ checkText: typeof checkText; redactRejected: typeof redactRejected }>;
+const DEFAULT_ENGINE: CheckEngine = { checkText, redactRejected };
+
+/** راستی‌آزمایی روی یک پایگاهِ ساخته‌شده؛ بخشِ اصلیِ خالصِ میز. */
+export function buildCheckView(
+  index: CorpusIndex,
+  input: Pick<CheckInput, "text" | "allowUnverified" | "defaultDocumentId">,
+  isoDate: string,
+  engine: CheckEngine = DEFAULT_ENGINE,
+): Result<CheckView, CheckFailure> {
+  if (input.text.length > MAX_CHECK_TEXT_CHARS) {
+    return fail<CheckFailure>({ kind: "input", message: `متن بیش از ${MAX_CHECK_TEXT_CHARS} نویسه است.` });
+  }
+  const defaultDocumentId = input.defaultDocumentId.trim() === "" ? null : input.defaultDocumentId.trim();
+  const options = { allowUnverified: input.allowUnverified, defaultDocumentId };
+  const check = engine.checkText(index, input.text, isoDate, options);
+  const items = toItems(check);
+  const segments = buildSegments(input.text, check, items);
+  if (!segments.ok) return fail<CheckFailure>({ kind: "internal", message: segments.error.message });
+
+  const redacted = engine.redactRejected(input.text, check);
+  if (!redacted.ok) return fail<CheckFailure>({ kind: "internal", message: redacted.error.message });
+  // کمربندِ دوم: متنِ پاک‌سازی‌شده نباید خودش ارجاعِ ردشده داشته باشد.
+  const again = engine.checkText(index, redacted.value, isoDate, options);
+  if (!again.ok) return fail<CheckFailure>({ kind: "internal", message: "متنِ پاک‌سازی‌شده هنوز ارجاعِ ردشده دارد؛ نمایش داده نمی‌شود." });
+
+  const accepted = items.filter((i) => i.accepted).length;
+  const rejected = items.length - accepted;
+  const summary: CheckSummary = items.length === 0 ? "none" : rejected === 0 ? "all-accepted" : "has-rejected";
+  return ok({ summary, counts: { total: items.length, accepted, rejected }, segments: segments.value, items, redacted: redacted.value });
+}
+
+/** مسیرِ کامل از ورودیِ خامِ فرم تا نمایش: پایگاه ⇒ تاریخ ⇒ بررسی. */
+export function runCheck(input: CheckInput): Result<CheckView, CheckFailure> {
+  const index = indexFromJson(input.corpusJson);
+  if (!index.ok) return fail<CheckFailure>({ kind: "corpus", issues: index.error });
+  const iso = jalaliTextToIso(input.jalaliDate);
+  if (!iso.ok) return fail<CheckFailure>({ kind: "date", message: iso.error.message });
+  return buildCheckView(index.value, input, iso.value);
+}
