@@ -29,6 +29,7 @@ POLICY_DATABASE_URL=…   # (اختیاری) رشتهٔ اتصالِ نقشِ ز
 # استخرِ اختصاصیِ میزبانِ سیاست (`POLICY_DATABASE_URL`) هم خطای کلاینتِ اجاره‌شده را می‌گیرد: `watchClients` در `src/instrumentation-policy-db.ts` (شنوندهٔ `connect` ⇒ `error`ِ کلاینت؛ گزارشگرِ حذفِ‌تکرار؛ شکست‌بسته)؛ لاگ همان `pool.error` با کدِ کوتاه (ADR-0085)
 # میزِ راستی‌آزماییِ ارجاع در رابط: صفحهٔ `/citations` (`src/app/citations/`)؛ منطقِ خالص در `check-view.ts` (فقط رابط‌های عمومیِ citation-verifier/legal-kb-schema/jalali-date)؛ فقط `accepted` سبز/زرد است، «بی‌ارجاع» ≠ «همه معتبر»، پایگاهِ پیش‌فرض ساختگی است؛ پردازش فقط در مرورگر (ADR-0086)
 # منبعِ «پایگاهِ ذخیره‌شده» در همان میز: `stored-corpus.ts` (خواننده تزریقی؛ فقط `readCorpus`) و `stored-corpus-source.ts` (سیم‌کشیِ `@/db` پویا)؛ پیش‌فرض نمونهٔ ساختگی، حالت‌های بسته (`ready`/`empty`/`not-migrated`/`too-large`/`unavailable`)، اثرِ انگشتِ محتوا روی هر نتیجه؛ هرگز مهاجرت/نوشتن (ADR-0087)
+# کارایی/تازگیِ میز: `prepareCorpus` + `CheckInput.prepared` (راهنمای کش؛ فقط با برابریِ دقیقِ JSON، وگرنه نادیده)، `useDeferredValue` فقط برای متن، و نتیجهٔ کهنه علامت‌دار و غیرِقابلِ‌کپی؛ بی‌تایمر/کشِ سراسری (ADR-0088)
 ```
 
 ## قواعد (خلاصه؛ جزئیات در ADR-0001)

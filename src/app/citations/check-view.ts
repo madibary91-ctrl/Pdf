@@ -82,7 +82,15 @@ export type CheckInput = Readonly<{
   allowUnverified: boolean;
   /** سندِ پیش‌فرضِ ارجاع‌های بدونِ نامِ قانون؛ خالی = ندارد. */
   defaultDocumentId: string;
+  /**
+   * پایگاهِ آماده‌شده (ADR-0088): فقط **راهنمای کش** است، نه منبعِ حقیقت. فقط وقتی به‌کار می‌رود که `prepared.json === corpusJson` باشد؛
+   * در غیرِ این صورت (یا نبودن) پایگاه از `corpusJson` دوباره ساخته می‌شود. پس نتیجه همیشه حکمِ همان `corpusJson` است.
+   */
+  prepared?: PreparedCorpus | undefined;
 }>;
+
+/** پایگاهِ پارس‌شده و اعتبارسنجی‌شده همراهِ JSONِ مبدأ؛ پس از هر تغییرِ متن دوباره ساخته نمی‌شود (ADR-0088). */
+export type PreparedCorpus = Readonly<{ json: string; index: Result<CorpusIndex, readonly CorpusIssue[]> }>;
 
 export type CheckFailure =
   | Readonly<{ kind: "corpus"; issues: readonly CorpusIssue[] }>
@@ -167,6 +175,11 @@ export function indexFromJson(corpusJson: string): Result<CorpusIndex, readonly 
   return ok(buildCorpusIndex(loaded.value));
 }
 
+/** پایگاه را یک‌بار پارس/اعتبارسنجی/ایندکس می‌کند؛ نتیجه را برای هر بررسیِ متن با `CheckInput.prepared` بدهید (ADR-0088). */
+export function prepareCorpus(corpusJson: string): PreparedCorpus {
+  return { json: corpusJson, index: indexFromJson(corpusJson) };
+}
+
 /** موتورِ راستی‌آزمایی؛ فقط برای آزمونِ کمربندِ دوم تزریق‌پذیر است (پیش‌فرض: خودِ ماژول). */
 export type CheckEngine = Readonly<{ checkText: typeof checkText; redactRejected: typeof redactRejected }>;
 const DEFAULT_ENGINE: CheckEngine = { checkText, redactRejected };
@@ -202,7 +215,8 @@ export function buildCheckView(
 
 /** مسیرِ کامل از ورودیِ خامِ فرم تا نمایش: پایگاه ⇒ تاریخ ⇒ بررسی. */
 export function runCheck(input: CheckInput): Result<CheckView, CheckFailure> {
-  const index = indexFromJson(input.corpusJson);
+  // کش فقط با برابریِ دقیقِ JSON معتبر است؛ ناهمخوانی بی‌صدا نادیده گرفته می‌شود (شکست‌به‌سمت‌ایمنی).
+  const index = input.prepared !== undefined && input.prepared.json === input.corpusJson ? input.prepared.index : indexFromJson(input.corpusJson);
   if (!index.ok) return fail<CheckFailure>({ kind: "corpus", issues: index.error });
   const iso = jalaliTextToIso(input.jalaliDate);
   if (!iso.ok) return fail<CheckFailure>({ kind: "date", message: iso.error.message });

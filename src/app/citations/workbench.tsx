@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { FICTIONAL_SAMPLE_CORPUS } from "@/modules/legal-kb-schema";
 import { toPersianDigits } from "@/modules/persian-text";
 import { Badge, Card, ErrorNote, Field, Stat, inputClass } from "../_components/ui";
-import { MAX_CHECK_TEXT_CHARS, describeStored, runCheck, type CheckView, type MentionItem, type StoredCorpusState, type Tone } from "./check-view";
+import { MAX_CHECK_TEXT_CHARS, describeStored, prepareCorpus, runCheck, type CheckView, type MentionItem, type StoredCorpusState, type Tone } from "./check-view";
 
 const fa = (n: number | string) => toPersianDigits(String(n));
 const SAMPLE_JSON = JSON.stringify(FICTIONAL_SAMPLE_CORPUS, null, 2);
@@ -58,9 +58,11 @@ function ItemRow({ item }: { item: MentionItem }) {
   );
 }
 
-function Result({ view }: { view: CheckView }) {
+/** `stale`: متنِ داخلِ کادر از متنِ بررسی‌شده جلوتر است؛ نتیجه کهنه است و نباید کپی/تکیه شود (ADR-0088). */
+function Result({ view, stale }: { view: CheckView; stale: boolean }) {
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   const copy = async () => {
+    if (stale) return;
     try {
       await navigator.clipboard.writeText(view.redacted);
       setCopied("done");
@@ -69,7 +71,12 @@ function Result({ view }: { view: CheckView }) {
     }
   };
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 transition-opacity ${stale ? "opacity-50" : ""}`} aria-busy={stale} data-testid="result-region">
+      {stale && (
+        <p role="status" data-testid="stale-note" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs leading-6 text-amber-900">
+          در حال به‌روزرسانیِ نتیجه… نتیجهٔ زیر مالِ متنِ پیشین است و تا پایانِ بررسی قابلِ کپی نیست.
+        </p>
+      )}
       <Summary view={view} />
       <div className="grid grid-cols-3 gap-2">
         <Stat label="ارجاعِ شناسایی‌شده" value={fa(view.counts.total)} />
@@ -103,7 +110,7 @@ function Result({ view }: { view: CheckView }) {
           {view.redacted}
         </p>
         <div className="mt-3 flex items-center gap-3">
-          <button type="button" onClick={copy} className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs text-ink-800 transition hover:bg-ink-50">
+          <button type="button" onClick={copy} disabled={stale} className="rounded-lg disabled:cursor-not-allowed disabled:opacity-50 border border-ink-200 px-3 py-1.5 text-xs text-ink-800 transition hover:bg-ink-50">
             کپی متنِ پاک‌سازی‌شده
           </button>
           <span role="status" className="text-[11px] text-ink-500">
@@ -140,7 +147,15 @@ export function CitationsWorkbench({ today, stored }: { today: string; stored?: 
   const activeJson = usingStored ? storedReady.json : corpusJson;
   const notice = stored === undefined ? null : describeStored(stored);
 
-  const outcome = useMemo(() => runCheck({ corpusJson: activeJson, jalaliDate, text, allowUnverified, defaultDocumentId }), [activeJson, jalaliDate, text, allowUnverified, defaultDocumentId]);
+  // ADR-0088: پایگاه فقط با تغییرِ JSON ساخته می‌شود (نه با هر نویسه)، و بررسیِ متن با اولویتِ پایین‌تر از تایپ انجام می‌شود.
+  const prepared = useMemo(() => prepareCorpus(activeJson), [activeJson]);
+  const deferredText = useDeferredValue(text);
+  const stale = deferredText !== text;
+
+  const outcome = useMemo(
+    () => runCheck({ corpusJson: activeJson, prepared, jalaliDate, text: deferredText, allowUnverified, defaultDocumentId }),
+    [activeJson, prepared, jalaliDate, deferredText, allowUnverified, defaultDocumentId],
+  );
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -240,7 +255,7 @@ export function CitationsWorkbench({ today, stored }: { today: string; stored?: 
             ) : (
               <SourceBadge label="JSON دستی — تأییدنشده" tone="warn" />
             )}
-            <Result view={outcome.value} />
+            <Result view={outcome.value} stale={stale} />
           </>
         ) : outcome.error.kind === "corpus" ? (
           <Card title="پایگاهِ نامعتبر">
