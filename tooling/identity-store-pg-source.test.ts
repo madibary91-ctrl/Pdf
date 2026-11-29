@@ -4,7 +4,7 @@
  * و هنوز به `src/app` یا ماژولی دیگر وصل نیست.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HIGH_RISK_MODULES } from "./git-discipline";
 import { MODULES } from "../src/modules/registry";
@@ -83,7 +83,7 @@ describe("identity-store-pg · مرزهای کد منبع", () => {
       }
       return out;
     };
-    const offenders = walk(join(ROOT, "src")).filter((f) => !f.startsWith(DIR) && /identity-store-pg/.test(readFileSync(f, "utf8")) && !f.endsWith("registry.ts"));
+    const offenders = walk(join(ROOT, "src")).filter((f) => !f.startsWith(DIR) && !f.startsWith(join(ROOT, "src", "modules", "identity-migrate") + sep) && /identity-store-pg/.test(readFileSync(f, "utf8")) && !f.endsWith("registry.ts"));
     expect(offenders.map((f) => f.slice(ROOT.length + 1))).toEqual([]);
   });
 });
