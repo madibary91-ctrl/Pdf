@@ -66,6 +66,7 @@ describe("tooling · بودجهٔ اتصال آزمون‌ها (اسکنر)", ()
     const files = walk(root).map((f) => relative(join(__dirname, ".."), f).split("\\").join("/")).sort();
     // فهرست شناخته‌شده: کمک‌تستِ تازه باید آگاهانه اضافه شود (و از همین قاعده بگذرد).
     expect(files).toEqual([
+      "src/modules/identity-store-pg/test-db.ts",
       "src/modules/ledger/pg/test-db.ts",
       "src/modules/legal-kb-store/test-db.ts",
       "src/modules/metering/test-db.ts",
