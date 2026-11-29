@@ -118,7 +118,8 @@ export function isoToJalaliText(iso: string): string {
   return f.ok ? f.value : iso;
 }
 
-function validityText(from: string, to: string | null): string {
+/** متنِ فارسیِ بازهٔ اعتبارِ یک نسخه (مشترک با میزِ ارجاعِ ساختاریافته؛ ADR-0089). */
+export function validityText(from: string, to: string | null): string {
   return to === null
     ? `از ${isoToJalaliText(from)} تا کنون`
     : `از ${isoToJalaliText(from)} تا ${isoToJalaliText(to)} (روزِ پایان دیگر معتبر نیست)`;

@@ -1,4 +1,5 @@
 import { formatJalaliDate, jalaliFromInstant } from "@/modules/jalali-date";
+import { CitationsModes } from "./modes-nav";
 import { getStoredCorpusState } from "./stored-corpus-source";
 import { CitationsWorkbench } from "./workbench";
 
@@ -12,6 +13,9 @@ export default async function CitationsPage() {
   return (
     <div className="space-y-6">
       <header>
+        <div className="mb-3">
+          <CitationsModes current="text" />
+        </div>
         <p className="text-xs font-medium text-gold-700">ماژول citation-verifier · لایهٔ ۳ · خالص · 🔴 بازبینی حقوقدان</p>
         <h1 className="mt-1 text-2xl font-extrabold text-ink-900">راستی‌آزمایی ارجاع‌ها در متن</h1>
         <p className="mt-2 max-w-3xl text-sm leading-7 text-ink-700">
