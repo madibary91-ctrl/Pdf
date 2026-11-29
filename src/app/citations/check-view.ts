@@ -208,3 +208,55 @@ export function runCheck(input: CheckInput): Result<CheckView, CheckFailure> {
   if (!iso.ok) return fail<CheckFailure>({ kind: "date", message: iso.error.message });
   return buildCheckView(index.value, input, iso.value);
 }
+
+// ───────── منبعِ «پایگاهِ ذخیره‌شده» (ADR-0087) ─────────
+// سرور (`stored-corpus.ts`) پایگاهِ `legal-kb-store` را فقط می‌خواند و یکی از این حالت‌ها را به میز می‌دهد؛ میز هیچ‌گاه خودش به پایگاه وصل نمی‌شود.
+// هر حالتِ غیرِ `ready` یعنی «این منبع در دسترس نیست»؛ هرگز به‌معنی «پایگاهِ خالی ⇒ همه چیز معتبر» نیست.
+
+/** سقفِ اندازهٔ JSONِ پایگاه که به مرورگر فرستاده می‌شود (هر ویرایشِ متن آن را دوباره اعتبارسنجی می‌کند). */
+export const MAX_STORED_JSON_BYTES = 1_000_000;
+
+/** کدهای بستهٔ شکستِ خواندنِ پایگاه؛ پیامِ خامِ خطا (SQL، نشانیِ اتصال، رکورد) هرگز به رابط نمی‌رسد. */
+export type StoredFailureCode = "NO_DATABASE" | "TIMEOUT" | "DB_ERROR" | "CORRUPT" | "INTERNAL";
+
+export const STORED_FAILURE_LABEL: Readonly<Record<StoredFailureCode, string>> = {
+  NO_DATABASE: "اتصالِ پایگاهِ داده تنظیم نشده است.",
+  TIMEOUT: "خواندنِ پایگاه از مهلت گذشت.",
+  DB_ERROR: "خواندنِ پایگاه با خطای اتصال/پایگاه شکست خورد.",
+  CORRUPT: "دادهٔ ذخیره‌شده از اعتبارسنجیِ شما نگذشت و برای ایمنی نمایش داده نمی‌شود.",
+  INTERNAL: "خطای داخلی در خواندنِ پایگاه.",
+};
+
+export type StoredCounts = Readonly<{ documents: number; articles: number; versions: number; verifiedVersions: number }>;
+
+export type StoredCorpusState =
+  | Readonly<{ kind: "ready"; json: string; fingerprint: string; bytes: number; counts: StoredCounts }>
+  | Readonly<{ kind: "empty" }>
+  | Readonly<{ kind: "not-migrated" }>
+  | Readonly<{ kind: "too-large"; bytes: number; maxBytes: number }>
+  | Readonly<{ kind: "unavailable"; code: StoredFailureCode }>;
+
+export type StoredNotice = Readonly<{ tone: Tone; title: string; detail: string; usable: boolean }>;
+
+/** متنِ فارسیِ هر حالت. فقط `ready` قابل‌استفاده است؛ `ready` بدونِ نسخهٔ تأییدشده هشدار می‌دهد (همه‌چیز رد می‌شود). */
+export function describeStored(state: StoredCorpusState): StoredNotice {
+  switch (state.kind) {
+    case "ready":
+      return state.counts.verifiedVersions > 0
+        ? { tone: "ok", title: "پایگاهِ ذخیره‌شده آماده است", detail: "فقط نسخه‌هایی که حقوقدان تأیید کرده است پذیرفته می‌شوند.", usable: true }
+        : {
+            tone: "warn",
+            title: "پایگاهِ ذخیره‌شده هیچ نسخهٔ تأییدشده‌ای ندارد",
+            detail: "بدونِ «حالتِ بازبینیِ داخلی» هر ارجاع رد می‌شود؛ با آن روشن، فقط با برچسبِ «تأییدنشده» پذیرفته می‌شود.",
+            usable: true,
+          };
+    case "empty":
+      return { tone: "warn", title: "پایگاهِ ذخیره‌شده خالی است", detail: "هنوز هیچ سندی در پایگاه نیست؛ تا بارگذاریِ دادهٔ تأییدشده از نمونهٔ ساختگی یا JSON دستی استفاده کنید.", usable: false };
+    case "not-migrated":
+      return { tone: "warn", title: "پایگاهِ ذخیره‌شده هنوز ساخته نشده است", detail: "مهاجرتِ legal-kb-store اجرا نشده؛ این صفحه هرگز خودش مهاجرت یا درج نمی‌کند.", usable: false };
+    case "too-large":
+      return { tone: "warn", title: "پایگاهِ ذخیره‌شده برای نمایشِ مرورگری بزرگ است", detail: "برای جلوگیری از کندیِ مرورگر فرستاده نشد؛ راستی‌آزماییِ سمتِ سرور برشِ بعدی است.", usable: false };
+    case "unavailable":
+      return { tone: "risk", title: "پایگاهِ ذخیره‌شده در دسترس نیست", detail: STORED_FAILURE_LABEL[state.code], usable: false };
+  }
+}

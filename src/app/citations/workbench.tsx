@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { FICTIONAL_SAMPLE_CORPUS } from "@/modules/legal-kb-schema";
 import { toPersianDigits } from "@/modules/persian-text";
 import { Badge, Card, ErrorNote, Field, Stat, inputClass } from "../_components/ui";
-import { MAX_CHECK_TEXT_CHARS, runCheck, type CheckView, type MentionItem, type Tone } from "./check-view";
+import { MAX_CHECK_TEXT_CHARS, describeStored, runCheck, type CheckView, type MentionItem, type StoredCorpusState, type Tone } from "./check-view";
 
 const fa = (n: number | string) => toPersianDigits(String(n));
 const SAMPLE_JSON = JSON.stringify(FICTIONAL_SAMPLE_CORPUS, null, 2);
@@ -115,14 +115,32 @@ function Result({ view }: { view: CheckView }) {
   );
 }
 
-export function CitationsWorkbench({ today }: { today: string }) {
+type SourceChoice = "sample" | "stored";
+
+function SourceBadge({ label, tone }: { label: string; tone: "neutral" | "ok" | "warn" }) {
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-[11px] text-ink-700" data-testid="source-tag">
+      <span>پایگاهِ این نتیجه:</span>
+      <Badge tone={tone}>{label}</Badge>
+    </p>
+  );
+}
+
+/** `stored`: وضعیتِ خواندنِ پایگاهِ ذخیره‌شده از سرور؛ نبودنش یعنی این منبع عرضه نمی‌شود. پیش‌فرضِ میز همیشه نمونهٔ ساختگی است. */
+export function CitationsWorkbench({ today, stored }: { today: string; stored?: StoredCorpusState }) {
+  const [source, setSource] = useState<SourceChoice>("sample");
   const [corpusJson, setCorpusJson] = useState(SAMPLE_JSON);
   const [jalaliDate, setJalaliDate] = useState(today);
   const [text, setText] = useState(SAMPLE_TEXT);
   const [allowUnverified, setAllowUnverified] = useState(false);
   const [defaultDocumentId, setDefaultDocumentId] = useState("");
 
-  const outcome = useMemo(() => runCheck({ corpusJson, jalaliDate, text, allowUnverified, defaultDocumentId }), [corpusJson, jalaliDate, text, allowUnverified, defaultDocumentId]);
+  const storedReady = stored !== undefined && stored.kind === "ready" ? stored : null;
+  const usingStored = source === "stored" && storedReady !== null;
+  const activeJson = usingStored ? storedReady.json : corpusJson;
+  const notice = stored === undefined ? null : describeStored(stored);
+
+  const outcome = useMemo(() => runCheck({ corpusJson: activeJson, jalaliDate, text, allowUnverified, defaultDocumentId }), [activeJson, jalaliDate, text, allowUnverified, defaultDocumentId]);
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -150,26 +168,80 @@ export function CitationsWorkbench({ today }: { today: string }) {
           </label>
         </Card>
 
-        <Card title="داده‌ی پایگاه (JSON)" hint="هر ویرایشی بلافاصله اعتبارسنجی می‌شود. نمونهٔ پیش‌فرض ساختگی است و هیچ ماده‌ٔ واقعی ندارد.">
-          <textarea
-            dir="ltr"
-            spellCheck={false}
-            value={corpusJson}
-            onChange={(e) => setCorpusJson(e.target.value)}
-            aria-label="JSON پایگاه دانش"
-            className={`${inputClass} h-64 resize-y font-mono text-[11px] leading-5`}
-          />
-          <div className="mt-3">
-            <button type="button" onClick={() => setCorpusJson(SAMPLE_JSON)} className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs text-ink-800 transition hover:bg-ink-50">
-              بازگرداندن نمونهٔ ساختگی
-            </button>
-          </div>
-        </Card>
+        {stored !== undefined && notice !== null && (
+          <Card title="منبعِ پایگاه" hint="پیش‌فرض نمونهٔ ساختگی است؛ پایگاهِ ذخیره‌شده فقط با انتخابِ صریح به‌کار می‌رود.">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="منبعِ پایگاه">
+              <button
+                type="button"
+                aria-pressed={!usingStored}
+                onClick={() => setSource("sample")}
+                className={`rounded-lg border px-3 py-1.5 text-xs transition ${!usingStored ? "border-ink-900 bg-ink-900 text-white" : "border-ink-200 text-ink-800 hover:bg-ink-50"}`}
+              >
+                نمونهٔ ساختگی / JSON دستی
+              </button>
+              <button
+                type="button"
+                aria-pressed={usingStored}
+                disabled={storedReady === null}
+                onClick={() => setSource("stored")}
+                className={`rounded-lg border px-3 py-1.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${usingStored ? "border-ink-900 bg-ink-900 text-white" : "border-ink-200 text-ink-800 hover:bg-ink-50"}`}
+              >
+                پایگاهِ ذخیره‌شده
+              </button>
+            </div>
+            <div className="mt-3 space-y-2 text-xs leading-6 text-ink-800" role="status">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={TONE_BADGE[notice.tone]}>{notice.title}</Badge>
+              </div>
+              <p>{notice.detail}</p>
+              {storedReady !== null && (
+                <>
+                  <div className="grid grid-cols-4 gap-2">
+                    <Stat label="سند" value={fa(storedReady.counts.documents)} />
+                    <Stat label="ماده" value={fa(storedReady.counts.articles)} />
+                    <Stat label="نسخه" value={fa(storedReady.counts.versions)} />
+                    <Stat label="تأییدشده" value={fa(storedReady.counts.verifiedVersions)} />
+                  </div>
+                  <p className="text-[11px] text-ink-500">
+                    تصویرِ پایگاه در لحظهٔ بارگذاریِ صفحه خوانده شده؛ برای تازه‌شدن صفحه را دوباره باز کنید. اثرِ انگشت: <bdi dir="ltr" className="font-mono">{storedReady.fingerprint}</bdi>
+                  </p>
+                </>
+              )}
+            </div>
+          </Card>
+        )}
+
+        {usingStored ? null : (
+          <Card title="داده‌ی پایگاه (JSON)" hint="هر ویرایشی بلافاصله اعتبارسنجی می‌شود. نمونهٔ پیش‌فرض ساختگی است و هیچ ماده‌ٔ واقعی ندارد.">
+            <textarea
+              dir="ltr"
+              spellCheck={false}
+              value={corpusJson}
+              onChange={(e) => setCorpusJson(e.target.value)}
+              aria-label="JSON پایگاه دانش"
+              className={`${inputClass} h-64 resize-y font-mono text-[11px] leading-5`}
+            />
+            <div className="mt-3">
+              <button type="button" onClick={() => setCorpusJson(SAMPLE_JSON)} className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs text-ink-800 transition hover:bg-ink-50">
+                بازگرداندن نمونهٔ ساختگی
+              </button>
+            </div>
+          </Card>
+        )}
       </div>
 
       <div className="space-y-5">
         {outcome.ok ? (
-          <Result view={outcome.value} />
+          <>
+            {usingStored && storedReady !== null ? (
+              <SourceBadge label={`پایگاهِ ذخیره‌شده · اثرِ انگشت ${storedReady.fingerprint}`} tone="ok" />
+            ) : corpusJson === SAMPLE_JSON ? (
+              <SourceBadge label="نمونهٔ ساختگی — بدونِ ارزشِ حقوقی" tone="warn" />
+            ) : (
+              <SourceBadge label="JSON دستی — تأییدنشده" tone="warn" />
+            )}
+            <Result view={outcome.value} />
+          </>
         ) : outcome.error.kind === "corpus" ? (
           <Card title="پایگاهِ نامعتبر">
             <ErrorNote>پایگاه معتبر نیست ({fa(outcome.error.issues.length)} مسئله)؛ تا رفعِ آن‌ها هیچ ارجاعی سنجیده نمی‌شود.</ErrorNote>
