@@ -3,10 +3,11 @@ import Link from "next/link";
 const MODES = [
   { key: "text", href: "/citations", label: "متنِ آزاد" },
   { key: "claims", href: "/citations/claims", label: "ارجاعِ ساختاریافته" },
+  { key: "answer", href: "/citations/answer", label: "بازرسیِ پاسخِ مدل" },
 ] as const;
 
-/** دو حالتِ میزِ راستی‌آزمایی (لایهٔ ۲ و لایهٔ ۱ی citation-verifier)؛ سروری و بی‌حالت. */
-export function CitationsModes({ current }: { current: "text" | "claims" }) {
+/** حالت‌های میزِ راستی‌آزمایی (لایهٔ ۲، لایهٔ ۱ی citation-verifier و بازرسیِ پاسخِ ارکستراتور)؛ سروری و بی‌حالت. */
+export function CitationsModes({ current }: { current: "text" | "claims" | "answer" }) {
   return (
     <nav aria-label="حالتِ میزِ راستی‌آزمایی" className="flex gap-2 text-xs" data-testid="citations-modes">
       {MODES.map((m) => (
