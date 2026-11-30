@@ -41,13 +41,14 @@ describe("rate-store-pg · مخزن", () => {
   it("هنوز به برنامه وصل نیست: هیچ فایلی بیرون از ماژول (src/app، ماژول‌های دیگر، instrumentation) آن را import یا ذکر نمی‌کند", () => {
     const users = walk(join(ROOT, "src"))
       .map(rel)
-      .filter((p) => !p.startsWith(`${MOD}/`) && !p.endsWith("registry.ts"))
+      .filter((p) => !p.startsWith(`${MOD}/`) && !p.startsWith("src/modules/rate-store-migrate/") && !p.endsWith("registry.ts"))
       .filter((p) => /rate-store-pg/.test(read(p)));
     expect(users).toEqual([]);
   });
 
   it("هیچ ماژولِ دیگری به آن وابسته نیست (برشِ اتصال آگاهانه خواهد بود)", () => {
-    expect(MODULES.filter((x) => x.dependsOn.includes("rate-store-pg")).map((x) => x.name)).toEqual([]);
+    // تنها وابسته‌ی مجاز: CLIِ مهاجرتِ زمانِ استقرار (ADR-0100). `src/app`، `instrumentation` و ماژول‌های دیگر همچنان ممنوع‌اند.
+    expect(MODULES.filter((x) => x.dependsOn.includes("rate-store-pg")).map((x) => x.name)).toEqual(["rate-store-migrate"]);
   });
 
   it("فایل‌های محصول از ماژولِ دیگر import نمی‌کنند (پورتِ ساختاری؛ تزریقِ drizzle/ساعت از بیرون)", () => {

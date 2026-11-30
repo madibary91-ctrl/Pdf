@@ -201,6 +201,7 @@ export const HIGH_RISK_MODULES: readonly string[] = [
   "tool-policy-preflight",
   "tool-policy-migrate",
   "identity-migrate",
+  "rate-store-migrate",
   "identity-grants",
   "tool-policy-grants",
   "tool-policy-refresher",
