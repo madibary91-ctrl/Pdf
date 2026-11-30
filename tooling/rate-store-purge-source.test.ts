@@ -48,7 +48,9 @@ describe("rate-store-purge · سیم‌کشی و مرزها", () => {
       }
       return out;
     };
-    const offenders = walk(join(ROOT, "src")).filter((f) => !f.startsWith(MOD + sep) && /rate-store-purge/.test(readFileSync(f, "utf8")) && !f.endsWith("registry.ts"));
+    // برشِ ۰۱۰۴ (ADR-0105، Test-Change-Approved): اتصال به بوت دقیقاً از این مسیرهای فهرست‌سفید می‌گذرد؛ هر مسیرِ دیگر هنوز ممنوع است.
+    const WIRING = [join(ROOT, "src", "modules", "rate-store-purge-bootstrap") + sep, join(ROOT, "src", "instrumentation-rate-purge.ts"), join(ROOT, "src", "instrumentation-rate-purge.test.ts")];
+    const offenders = walk(join(ROOT, "src")).filter((f) => !f.startsWith(MOD + sep) && !WIRING.some((w) => f === w || f.startsWith(w)) && /rate-store-purge/.test(readFileSync(f, "utf8")) && !f.endsWith("registry.ts"));
     expect(offenders.map((f) => f.slice(ROOT.length + 1))).toEqual([]);
     for (const f of walk(MOD).filter((x) => !x.endsWith(".test.ts"))) expect(readFileSync(f, "utf8"), f).not.toMatch(/from\s+["']@\/|from\s+["']\.\.\//);
   });

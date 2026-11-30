@@ -15,4 +15,11 @@ export async function register(): Promise<void> {
   } catch {
     console.error(JSON.stringify({ scope: "tool-policy", type: "register.crashed" }));
   }
+  // حلقهٔ نگهداشتِ ذخیرهٔ نرخ (ADR-0105): مستقل از تسویه و سیاست؛ پیش‌فرض خاموش؛ شکستش هرگز بوتِ سرور را نمی‌شکند.
+  try {
+    const { registerRatePurge } = await import("./instrumentation-rate-purge");
+    await registerRatePurge();
+  } catch {
+    console.error(JSON.stringify({ scope: "rate-purge", type: "register.crashed" }));
+  }
 }

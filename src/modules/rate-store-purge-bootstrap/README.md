@@ -1,0 +1,35 @@
+# rate-store-purge-bootstrap — اتصالِ حلقهٔ نگهداشتِ ذخیرهٔ نرخ به بوتِ برنامه (برشِ ۰۱۰۴)
+
+`rate-store-purge` (ADR-0104) حلقهٔ آزموده است ولی **هیچ‌کس آن را نمی‌ساخت**؛ بدونِ آن `rate_state` در تولید بی‌کران رشد می‌کند. این ماژول مرزِ برنامه است: env ← اعتبارسنجی ← پایگاه ← ذخیرهٔ PG ← حلقه ← singleton ← خاموشیِ مرتب. **پیش‌فرض خاموش است** (بدونِ `RATE_PURGE_LOOP=on` هیچ رفتاری عوض نمی‌شود). گلوی Node در `src/instrumentation-rate-purge.ts` است و `register()` آن را پس از تسویه و سیاست، در try/catchِ جدا صدا می‌زند.
+
+## استفاده (استقرار)
+```
+RATE_PURGE_LOOP=on
+RATE_PURGE_INTERVAL_MS=60000                  # الزامی: فاصلهٔ پایانِ یک دور تا آغازِ دورِ بعد
+RATE_PURGE_ATTEMPT_DEADLINE_MS=10000          # الزامی: سقفِ انتظار برای یک دسته
+RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock timeout ی ذخیره؛ رابطه: 3×این ≤ ATTEMPT_DEADLINE
+# اختیاری (پیش‌فرض‌ها از rate-store-purge): RATE_PURGE_BATCH_LIMIT, RATE_PURGE_MAX_BATCHES_PER_RUN, RATE_PURGE_DRAIN_PAUSE_MS,
+#   RATE_PURGE_RETRY_MS, RATE_PURGE_MAX_RETRY_MS, RATE_PURGE_JITTER_PERCENT (۱..۵۰؛ نبودن = بی‌لرزش), RATE_PURGE_SCHEMA (پیش‌فرض rate_limit)
+```
+ترتیبِ استقرار: `rate-store:migrate up` ← `rate-store:grants apply/verify` ← **سپس** `RATE_PURGE_LOOP=on` (همان زنجیرهٔ ADR-0103). نمونهٔ کدِ سمتِ ماژول: `startRatePurgeBootstrap({env, store: globalThis, openDatabase, timer, clock, [random, signals, log]})` ← `{status:"disabled"|"started"|"failed"}`؛ `getRatePurge(globalThis)?.status()` وضعیتِ زنده را می‌دهد.
+
+## ناورداها
+- **شکست‌بسته:** `RATE_PURGE_LOOP` فقط `on`/`off`/نبود؛ `ON`/`true`/`1` ⇒ `INVALID_ENV` (نه حدس). با `on`، سه عددِ بالا الزامی‌اند (بی‌پیش‌فرضِ حدسی؛ ADR-0104 بند ۵) و هر کلیدِ ناشناختهٔ `RATE_PURGE_*` خطاست (غلطِ املاییِ `INTERVAL_MSS` بی‌صدا پذیرفته نمی‌شد). `off` ⇒ حتی ظرف/پایگاه لمس نمی‌شود. فقط رقمِ لاتینِ مثبت؛ مقدار هرگز در پیام نمی‌آید.
+- **اعتبارسنجیِ کاملِ بی‌پایگاه:** پیش از هر اتصال، یک حلقهٔ آزمایشیِ هرگز-شروع‌نشده و یک ذخیرهٔ آزمایشی (با پایگاهِ ساختگیِ هرگز-صدا-نخورده) ساخته می‌شود؛ بازه‌ها و رابطهٔ ۳× و نامِ شِما را همان ماژول‌ها می‌سنجند (منبعِ حقیقتِ یگانه) ⇒ `INVALID_CONFIG` با نامِ **متغیرِ env**. پیکربندیِ بد هیچ اتصالی از استخر نمی‌گیرد.
+- **singleton همگام:** ادعای ظرف (`Symbol.for("legal-platform.rate-store-purge")` روی `globalThis`) پیش از اولین `await` است ⇒ دو بوتِ هم‌زمان یک پایگاه و یک حلقه (دومی `created:false`)؛ مقدارِ بیگانهٔ زیرِ کلید بازنویسی نمی‌شود (`STORE_INVALID`).
+- **شکستِ بوت نشت نمی‌کند:** `openDatabase` پرتاب/نتیجهٔ ناقص ⇒ `DATABASE_UNAVAILABLE`؛ `timer.after` پرتاب ⇒ `START_FAILED` (`SCHEDULE_FAILED`)؛ در هر دو اجاره‌ای که گرفته شده `release` می‌شود و ظرف پاک می‌شود تا بوتِ بعدی بتواند دوباره بسازد. پیام/رشتهٔ اتصال/کلید بیرون نمی‌رود (فقط کدِ بسته و نامِ متغیر).
+- **شکستِ زمانِ اجرا بلعیده نمی‌شود:** حلقه زنده می‌ماند (پس‌رو) و `status().loop.lastFailure` (`NOT_MIGRATED`، `DB_ERROR`، …) و `lastPgCode` (مثلاً **`42501`** = نقشِ برنامه حقِ `DELETE` ندارد ⇒ `rate-store:grants verify`) و `saturated` را نشان می‌دهد؛ ماژول هرگز مهاجرت نمی‌کند و حقی نمی‌دهد (آزمونِ PG: شِمای مهاجرت‌نشده ← `NOT_MIGRATED` ← پس از migrate همان حلقه خوب می‌شود).
+- **خاموشیِ مرتب:** `SIGTERM`/`SIGINT` (منبعِ تزریقی) یا `handle.stop()` ⇒ شنونده‌ها برداشته، حلقه می‌ایستد (حداکثر تا `ATTEMPT_DEADLINE_MS`؛ `abandonedInFlight`)، سپس **فقط `release`** ی اجاره. هم‌زمان‌ها یک وعده‌اند؛ `stop` در حینِ بوت بوت را `START_FAILED/stopped-during-start` می‌کند و هیچ دسته‌ای نمی‌آید.
+- **هرگز `close` و هرگز `exit`:** استخرِ `@/db` مالکِ برنامه/میزبان‌هاست؛ `handle.stop()` ی دستی نباید وبِ زنده را بی‌پایگاه کند (آزمونِ PG: پس از stop استخر هنوز کار می‌کند). خروجِ فرایند با Next یا میزبان‌های تسویه/سیاست است.
+- بی‌import جز دو رابطِ عمومیِ `rate-store-pg` و `rate-store-purge`؛ هیچ `process`/`Date`/`Math.random`/`setTimeout`/`console` در ماژول نیست (آزمونِ منبع در `tooling/rate-store-purge-bootstrap-source.test.ts`).
+
+## محدودیت‌ها (صادقانه)
+- **پروبِ `ready` و `/api/health` هنوز به `status()` وصل نیست:** حلقه‌ای که برای همیشه `42501`/`NOT_MIGRATED` می‌گیرد فقط در `getRatePurge(globalThis).status()` (و در لاگِ رویدادهای ماژول؛ حلقه خودش لاگ نمی‌دهد) دیده می‌شود، نه در پروبِ سلامت. برشِ بعد.
+- **لاگِ شکستِ هر دسته نیست:** رویدادهای `purge.*` فقط چرخهٔ عمرند (disabled/started/failed/stopped)؛ شکستِ دوره‌ایِ دسته‌ها فقط در `status()` است.
+- **اجارهٔ استخر تا خاموشیِ حلقه نگه داشته می‌شود:** با `SIGTERM` هم‌زمان میزبان‌های تسویه/سیاست و این حلقه خاموش می‌شوند؛ اگر حلقه آخرین اجاره‌دار باشد `pool.end()` را کسی صدا نمی‌زند (فرایند به‌هرحال با `exit` میزبان/Next تمام می‌شود). ترتیبِ خاموشیِ میان سه مصرف‌کننده تضمین نشده.
+- **`stop()` در حینِ `openDatabase` ی هرگز-تمام‌نشونده منتظر می‌ماند** (زمان‌سنجی برای بازکردنِ پایگاه نیست؛ `openSharedDatabase` فقط import پویا و اجارهٔ بی‌اتصال است).
+- **چند نمونهٔ سرور هر کدام حلقهٔ خود را دارند** (ADR-0104)؛ انتخابِ «یک نمونه» تصمیمِ بعدی است.
+- `humanReview:false` عمداً (مثلِ ماژولِ حلقه)؛ لطفاً مالک بازبینی کند (ADR-0105 بند ۷). جهش‌آزماییِ پایدار نیست.
+
+## آزمون‌ها
+`env.test.ts` (سیاستِ env، مرزِ ورودیِ خصمانه، نشتِ مقدار) · `bootstrap.test.ts` (خاموش، شکست‌بسته، singleton و هم‌زمانی، پاک‌سازیِ شکستِ بوت، خاموشیِ مرتب و سیگنال، stop در حینِ بوت، بی‌نشت) · و در `tooling/`: `rate-store-purge-bootstrap-source.test.ts` (registry، نگهبانِ منبع، مستندات) و `rate-store-purge-bootstrap.pg.test.ts` (PG واقعی با زمان‌سنج و گلوی واقعی). گلو: `src/instrumentation-rate-purge.test.ts` و `src/instrumentation.rate-purge.test.ts`.

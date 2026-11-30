@@ -1,0 +1,24 @@
+/**
+ * ترکیبِ سمتِ Node برای حلقهٔ نگهداشتِ ذخیرهٔ نرخ (ADR-0105). تنها جایی که `process.env`، `globalThis`، `Date`، `Math.random`، `console`
+ * و `@/db` برای این حلقه کنار هم می‌آیند؛ سیاست (env، اعتبارسنجی، singleton، خاموشی) همه در `rate-store-purge-bootstrap` آزموده است.
+ *  - پیش‌فرضِ `RATE_PURGE_LOOP` خاموش است ⇒ بدونِ تنظیمِ صریح هیچ حلقه/اتصالِ تازه‌ای نیست و رفتارِ امروز بی‌تغییر می‌ماند.
+ *  - اجارهٔ استخر همان `openSharedDatabase` است؛ خاموشیِ حلقه فقط `release` می‌کند (استخر را میزبان‌ها/Next می‌بندند) و **هرگز `exit` نمی‌زند**.
+ */
+import { startRatePurgeBootstrap } from "@/modules/rate-store-purge-bootstrap";
+import type { PurgeBootstrapEvent } from "@/modules/rate-store-purge-bootstrap";
+import { createNodeSignalSource } from "@/modules/settlement-host";
+import { createNodeTimer } from "@/modules/settlement-runtime";
+import { openSharedDatabase } from "./instrumentation-shared";
+
+export async function registerRatePurge(): Promise<void> {
+  await startRatePurgeBootstrap({
+    env: process.env,
+    store: globalThis,
+    openDatabase: openSharedDatabase,
+    timer: createNodeTimer(),
+    clock: { now: () => Date.now() },
+    random: () => Math.random(),
+    signals: createNodeSignalSource(),
+    log: (event: PurgeBootstrapEvent) => console.log(JSON.stringify({ scope: "rate-purge", ...event })),
+  });
+}

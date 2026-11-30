@@ -2,23 +2,23 @@
 
 > **برای چه کسی؟** هر برنامه‌نویس یا ایجنتِ هوش مصنوعیِ تازه‌وارد. با خواندنِ فقط همین فایل باید بدانید: پروژه از چه ساخته شده، هر ماژول کجاست و به چه وابسته است، چرا هر تصمیمِ بزرگ گرفته شد، چه چیزی تمام است و چه چیزی هنوز بدهی است.
 > **این فایل منبعِ حقیقت نیست؛ فهرستِ راهنماست.** در تعارض، این ترتیب برنده است: `src/modules/registry.ts` ← `index.ts`ِ ماژول ← `README.md`ِ ماژول ← ADR ← یادداشتِ تحویل ← همین فایل (بخش ۹).
-> **تاریخِ تطبیق:** پایهٔ `80bd8ec` روی `main` (آخرین برشِ محصولی: تحویل ۰۱۰۳، ADR-0104)؛ عددهای ADR/تحویل/task شاملِ دو برشِ فقط‌مستند/نگهبان‌اند (ADR-0101 با تحویل ۰۱۰۰ و task ۰۰۹۸؛ ADR-0102 با تحویل ۰۱۰۱ و task ۰۰۹۹) و **از برشِ ۰۱۰۱ به بعد با آزمون قفل شده‌اند** (`tooling/architecture-map.repo.test.ts`؛ بخش ۱۰). همهٔ عددها از خودِ مخزن شمرده شده‌اند (روشِ بازتولید: بخش ۱۰).
+> **تاریخِ تطبیق:** پایهٔ `130558b` روی `main` (آخرین برشِ محصولی: تحویل ۰۱۰۴، ADR-0105)؛ عددهای ADR/تحویل/task شاملِ دو برشِ فقط‌مستند/نگهبان‌اند (ADR-0101 با تحویل ۰۱۰۰ و task ۰۰۹۸؛ ADR-0102 با تحویل ۰۱۰۱ و task ۰۰۹۹) و **از برشِ ۰۱۰۱ به بعد با آزمون قفل شده‌اند** (`tooling/architecture-map.repo.test.ts`؛ بخش ۱۰). همهٔ عددها از خودِ مخزن شمرده شده‌اند (روشِ بازتولید: بخش ۱۰).
 
 **فهرست:** ۰ خلاصه · ۱ مسیرِ خواندن · ۲ قواعد · ۳ **نقشهٔ ماژول‌ها** · ۴ **نمودار و جدولِ وابستگی/export** · ۵ زمان‌اجرا و اتصال‌ها · ۶ الگوها و نگهبان‌ها · ۷ نقشهٔ مستندات · ۸ **خلاصهٔ ADRها** · ۹ **وضعیت، بدهی، مسیر پیش‌رو** · ۱۰ نگهداریِ فایل
 
 ## ۰. خلاصهٔ یک‌دقیقه‌ای
 
 - **چیست:** پلتفرمِ هوش مصنوعیِ حقوقیِ فارسی (راست‌به‌چپ، تقویمِ جلالی)؛ هدف: وبِ مستقل + دسکتاپِ ویندوز با **یک موتورِ مشترک**.
-- **امروز چیست:** یک **کتابخانهٔ ماژولارِ بسیار سخت‌گیرانه و پرآزمون** (۵۴ ماژول، ۱۰۴ ADR، دروازهٔ CI با کفِ ۱۱٬۸۵۵ آزمونِ سبز روی ۴۷۵ فایل) + یک رابطِ Next.js با چند «میزِ کار» (workbench) + پروب‌های سلامت. **محصولِ سرتاسریِ قابل‌استفادهٔ کاربر هنوز نیست**: هیچ API ورود/پرسش/اعتبار به رابط وصل نشده و دسکتاپ شروع نشده است (بخش ۹).
+- **امروز چیست:** یک **کتابخانهٔ ماژولارِ بسیار سخت‌گیرانه و پرآزمون** (۵۵ ماژول، ۱۰۵ ADR، دروازهٔ CI با کفِ ۱۱٬۹۸۰ آزمونِ سبز روی ۴۸۱ فایل) + یک رابطِ Next.js با چند «میزِ کار» (workbench) + پروب‌های سلامت. **محصولِ سرتاسریِ قابل‌استفادهٔ کاربر هنوز نیست**: هیچ API ورود/پرسش/اعتبار به رابط وصل نشده و دسکتاپ شروع نشده است (بخش ۹).
 - **سبکِ کار:** هر «برش» = یک ماژول/تغییرِ کوچک + آزمون + ADR + یادداشتِ تحویل؛ پایه‌اش «شکست‌بسته» (fail-closed) و «بی‌پیش‌فرضِ پنهان» است، چون حوزه پول، هویت و ارجاعِ حقوقی است.
 
 | شمارنده | مقدار | منبع |
 |---|---|---|
-| ماژول در `src/modules/` | **۵۴** (۱۸ خالص، ۳۶ دارای I/O؛ ۴۷ با `humanReview`) | پوشه‌ها + `registry.ts` |
-| ردیف در registry | ۷۴ (۵۴ ساخته‌شده + ۲۰ برنامه‌ریزی‌شدهٔ هنوز نساخته) | `registry.ts` |
-| ADR | ۱۰۴ (۰۰۰۱–۰۱۰۴؛ ۰۱۰۱ همین سند و ۰۱۰۲ نگهبانِ آن): ۹۳ «پیشنهادی»، ۷ «پذیرفته‌شده»، ۴ بدون خطِ وضعیت | `docs/adr/` |
-| یادداشتِ تحویل / task | ۱۰۳ / ۱۰۱ (+ `_TEMPLATE.md`؛ شماره‌گذاریِ بی‌شکاف) | `docs/handoffs/`، `docs/tasks/` |
-| دروازهٔ آزمون | کفِ `MIN_PASSED_TESTS = 11855`، صفر ردشده، صفر شکست | `tooling/ci-tests.ts` |
+| ماژول در `src/modules/` | **۵۵** (۱۸ خالص، ۳۷ دارای I/O؛ ۴۷ با `humanReview`) | پوشه‌ها + `registry.ts` |
+| ردیف در registry | ۷۵ (۵۵ ساخته‌شده + ۲۰ برنامه‌ریزی‌شدهٔ هنوز نساخته) | `registry.ts` |
+| ADR | ۱۰۵ (۰۰۰۱–۰۱۰۵؛ ۰۱۰۱ همین سند و ۰۱۰۲ نگهبانِ آن): ۹۴ «پیشنهادی»، ۷ «پذیرفته‌شده»، ۴ بدون خطِ وضعیت | `docs/adr/` |
+| یادداشتِ تحویل / task | ۱۰۴ / ۱۰۲ (+ `_TEMPLATE.md`؛ شماره‌گذاریِ بی‌شکاف) | `docs/handoffs/`، `docs/tasks/` |
+| دروازهٔ آزمون | کفِ `MIN_PASSED_TESTS = 11980`، صفر ردشده، صفر شکست | `tooling/ci-tests.ts` |
 | لایه‌ها در registry | L0…L9 (فقط «جهتِ ساخت»؛ وابستگی فقط رو به هم‌تراز/پایین) | `registry.ts` |
 
 ## ۱. مسیرِ خواندنِ پیشنهادی (۵ دقیقه)
@@ -27,7 +27,7 @@
 2. `AGENTS.md` — قواعد، فرمان‌ها و انضباطِ گیت (G1–G15). **توجه:** بخشِ «دستورها»یش عملاً یک بایگانیِ طولانیِ یک‌خطیِ تصمیم‌هاست؛ برای شروع کافی نیست جز قواعدِ پایین‌ترش.
 3. `src/modules/registry.ts` — لایه، وابستگی‌های مجاز، `pure`، `humanReview`.
 4. فقط `README.md` و `index.ts`ِ ماژولی که قرار است لمس کنید؛ ADRِ مربوطه را از جدولِ بخش ۸ پیدا کنید.
-5. آخرین یادداشتِ تحویلِ محصولی (`docs/handoffs/0103-rate-store-purge.md`) برای «گام بعد» و تأییدهای معلق (۰۱۰۰ فقط‌مستند است و همین نقشه را ثبت می‌کند؛ ۰۱۰۱ نگهبانِ تطبیقِ همین فایل است).
+5. آخرین یادداشتِ تحویلِ محصولی (`docs/handoffs/0104-rate-store-purge-bootstrap.md`) برای «گام بعد» و تأییدهای معلق (۰۱۰۰ فقط‌مستند است و همین نقشه را ثبت می‌کند؛ ۰۱۰۱ نگهبانِ تطبیقِ همین فایل است).
 
 ## ۲. قواعدِ طلایی (چکیده؛ جزئیات: ADR-0001 و `AGENTS.md`)
 
@@ -68,7 +68,7 @@ CLIهای استقرار (همه: `status` فقط‌خواندنی، کدِ خر
 راهنمای نشانه‌ها در درخت: `L<n>` لایهٔ registry؛ `pure` بی‌I/O؛ `I/O` دارای پایگاه/پروسه/شبکه؛ `⚠` = `humanReview` (ناحیهٔ پرریسک، بازبینیِ انسانیِ اجباری).
 
 ```text
-src/modules/  (54 ماژول)
+src/modules/  (55 ماژول)
 ├─ [A] پایه (Foundation) — خالص و بی‌I/O  — 3 ماژول
 │   ├─ shared-types                 L0  pure    Result/DomainError/تاریخ؛ قرارداد مشترک همه
 │   ├─ persian-text                 L1  pure    نرمال‌سازی فارسی، ارقام، کلید جست‌وجو
@@ -118,7 +118,7 @@ src/modules/  (54 ماژول)
 │   ├─ tool-policy-bootstrap        L9  I/O  ⚠  اتصال host به برنامه با env (پیش‌فرض خاموش)
 │   ├─ tool-policy-migrate          L7  I/O  ⚠  CLI مهاجرت شِمای سیاست
 │   └─ tool-policy-grants           L7  I/O  ⚠  CLI حقوق نقش زمان اجرا (کمترین امتیاز)
-├─ [G] هویت و امنیت (Identity & Security)  — 11 ماژول
+├─ [G] هویت و امنیت (Identity & Security)  — 12 ماژول
 │   ├─ identity                     L3  I/O  ⚠  ورود OTP، نشست مات، نقش/مجوز، مستأجر؛ رد پیش‌فرض
 │   ├─ identity-store-pg            L4  I/O  ⚠  آداپتور PG هویت؛ CAS و ناورداها با trigger پایگاه
 │   ├─ identity-migrate             L5  I/O  ⚠  CLI مهاجرت شِمای هویت
@@ -129,7 +129,8 @@ src/modules/  (54 ماژول)
 │   ├─ rate-store-pg                L4  I/O  ⚠  ذخیره مشترک نرخ روی PG (CAS تک‌دستوری)
 │   ├─ rate-store-migrate           L5  I/O  ⚠  CLI مهاجرت شِمای ذخیره نرخ
 │   ├─ rate-store-grants            L5  I/O  ⚠  CLI حقوق نقش برنامه ذخیره نرخ (TRUNCATE هرگز)
-│   └─ rate-store-purge             L5  pure    حلقه نگهداشت دوره‌ای ذخیره نرخ (دسته‌ای، کران‌دار، پس‌رو)
+│   ├─ rate-store-purge             L5  pure    حلقه نگهداشت دوره‌ای ذخیره نرخ (دسته‌ای، کران‌دار، پس‌رو)
+│   └─ rate-store-purge-bootstrap   L6  I/O     بوت حلقه نگهداشت نرخ: env شکست‌بسته (پیش‌فرض خاموش)، singleton، خاموشی با release
 ```
 
 ### الگوهای تکرارشونده در نامِ ماژول‌ها (برای حدس‌زدنِ سریعِ نقش)
@@ -309,6 +310,7 @@ flowchart BT
   rate_store_migrate["rate-store-migrate"]
   rate_store_grants["rate-store-grants"]
   rate_store_purge["rate-store-purge"]
+  rate_store_purge_bootstrap["rate-store-purge-bootstrap"]
   identity_store_pg --> identity
   identity_migrate --> identity_store_pg
   identity_http --> identity
@@ -318,6 +320,8 @@ flowchart BT
   identity_grants -.-> identity_store_pg
   rate_store_grants -.-> rate_store_pg
   rate_store_purge -.-> rate_store_pg
+  rate_store_purge_bootstrap --> rate_store_pg
+  rate_store_purge_bootstrap --> rate_store_purge
 ```
 
 ### ۴.۳ جدولِ کاملِ وابستگی و export
@@ -408,10 +412,11 @@ flowchart BT
 | `identity-http` | 5 | `identity` | — | `createIdentityHttp`، `resolveHttpConfig`، `HTTP_LIMITS` (17 export) |
 | `identity-web` | 6 | — | — | `createIdentityWeb`، `BODY_LIMITS` (8 export) |
 | `identity-ratelimit` | 5 | — | — | `createRateLimiter`، `isValidSubject`، `createMemoryRateStore`، `createClientIpResolver`، `LIMITS` (23 export) |
-| `rate-store-pg` | 4 | — | `rate-store-migrate` | `createPgRateStore`، `STORE_LIMITS` (14 export) |
+| `rate-store-pg` | 4 | — | `rate-store-migrate`، `rate-store-purge-bootstrap` | `createPgRateStore`، `STORE_LIMITS` (14 export) |
 | `rate-store-migrate` | 5 | `rate-store-pg` | — | `runRateStoreMigrate`، `parseMigrateArgs`، `RATE_STORE_MIGRATE_USAGE` (17 export) |
 | `rate-store-grants` | 5 | — | — | `runRateStoreGrants`، `parseGrantsArgs`، `planStatements`، `parseRuntimeRole`، `RATE_STORE_GRANTS_USAGE` (22 export) |
-| `rate-store-purge` | 5 | — | — | `createRatePurgeLoop`، `PURGE_LIMITS` (15 export) |
+| `rate-store-purge` | 5 | — | `rate-store-purge-bootstrap` | `createRatePurgeLoop`، `PURGE_LIMITS` (15 export) |
+| `rate-store-purge-bootstrap` | 6 | `rate-store-pg`، `rate-store-purge` | — | `startRatePurgeBootstrap`، `getRatePurge`، `parseBootstrapEnv`، `RATE_PURGE_STORE_KEY`، `KNOWN_ENV` (20 export) |
 
 ### ۴.۴ یافته‌هایی دربارهٔ وابستگی‌ها (صادقانه)
 
@@ -425,7 +430,8 @@ flowchart BT
 
 ```text
 src/instrumentation.ts ─┬─> instrumentation-node.ts   ─> settlement-bootstrap  (SETTLEMENT_HOST=… ؛ پیش‌فرض خاموش)
-                        └─> instrumentation-policy.ts ─> tool-policy-bootstrap (TOOL_POLICY_HOST=… ؛ پیش‌فرض خاموش؛ POLICY_DATABASE_URL اختیاری)
+                        ├─> instrumentation-policy.ts ─> tool-policy-bootstrap (TOOL_POLICY_HOST=… ؛ پیش‌فرض خاموش؛ POLICY_DATABASE_URL اختیاری)
+                        └─> instrumentation-rate-purge.ts ─> rate-store-purge-bootstrap (RATE_PURGE_LOOP=… ؛ پیش‌فرض خاموش؛ زمان‌سنجِ settlement-runtime، سیگنالِ settlement-host، اجارهٔ openSharedDatabase)
 src/app/api/health/route.ts                      ← فقط `select 1` روی پایگاه (سلامتِ پایه)
 src/app/api/health/{live,ready,startup}        ← settlement-host/-bootstrap     (سلامتِ رفتگرِ تسویه)
 src/app/api/health/policy/{live,ready,startup} ← tool-policy-host/-bootstrap    (سلامتِ سیاستِ ابزار)
@@ -443,7 +449,7 @@ src/db/                                         ← استخرِ مشترکِ pg
 | `/kb-schema` | `legal-kb-schema` | اعتبارسنجیِ شمای دانش |
 | `/citations`، `/citations/claims`، `/citations/answer` | `citation-verifier`، `legal-kb-schema`، `legal-kb-store` (فقط خواندنِ «پایگاهِ ذخیره‌شده») | پردازش فقط در مرورگر؛ `/answer` پاسخِ `ai-orchestrator` را **مستقل** بازرسی می‌کند بی‌آنکه آن را import کند |
 
-**وصل نیست (و آزمون‌های «وصل‌نشدن» آن را قفل کرده‌اند — برای وصل‌کردن `Test-Change-Approved` لازم است):** `identity*`، `rate-store-*`، `ledger`، `metering`، `ai-orchestrator`، `ai-provider-http`، `calc-answer-service`، `durable-tool-gateway`، `retrieval`. جدولِ `src/db/schema.ts` **خالی** است: هر ماژولِ دارای ذخیره، **شِما و مهاجرتِ SQLِ خودش** را دارد (ADR-0004: SQLِ دست‌نویس با دفتر و checksum، نه `drizzle-kit push`).
+**وصل نیست (و آزمون‌های «وصل‌نشدن» آن را قفل کرده‌اند — برای وصل‌کردن `Test-Change-Approved` لازم است):** `identity*`، `rate-store-pg`، `rate-store-migrate`، `rate-store-grants`، `rate-store-purge` (مستقیم؛ فقط از راهِ ماژولِ بوتِ حلقه، آن هم پیش‌فرض خاموش)، `ledger`، `metering`، `ai-orchestrator`، `ai-provider-http`، `calc-answer-service`، `durable-tool-gateway`، `retrieval`. جدولِ `src/db/schema.ts` **خالی** است: هر ماژولِ دارای ذخیره، **شِما و مهاجرتِ SQLِ خودش** را دارد (ADR-0004: SQLِ دست‌نویس با دفتر و checksum، نه `drizzle-kit push`).
 
 ## ۶. الگوهای معماریِ مشترک و نگهبان‌ها
 
@@ -488,7 +494,7 @@ src/db/                                         ← استخرِ مشترکِ pg
 **قاعدهٔ شماره‌ها:** task، handoff و ADR هر کدام سریِ جدا و بی‌شکاف‌اند (آزمونِ `artifact-integrity` می‌سنجد). برشِ جدید معمولاً سه چیز می‌افزاید: task، ADR، handoff، به‌علاوهٔ کد/آزمون.
 
 
-## ۸. خلاصهٔ ADRها (یک خط برای هر تصمیم؛ ۱۰۴ مورد)
+## ۸. خلاصهٔ ADRها (یک خط برای هر تصمیم؛ ۱۰۵ مورد)
 
 > «پیشنهادی» در وضعیتِ ADR یعنی **تأییدِ انسانیِ مالک هنوز ثبت نشده**؛ کد ساخته و آزموده شده است. فقط ADR-0007 تا -0013 (۷ مورد) «پذیرفته‌شده»اند؛ ADR-0001، -0002، -0003، -0006 خطِ وضعیت ندارند؛ بقیه (۹۰) «پیشنهادی». برای متنِ کامل: `docs/adr/NNNN-*.md`.
 
@@ -610,7 +616,7 @@ src/db/                                         ← استخرِ مشترکِ pg
 | 0084 | هر استخرِ `pg` شنوندهٔ `error` دارد؛ استخرِ مشترکِ `@/db` از `installPoolErrorGuard`. |
 | 0085 | خطای کلاینتِ اجاره‌شدهٔ استخرِ اختصاصی هم گرفته می‌شود (`watchClients`). |
 
-### گروه ۶ — هویت و امنیتِ ورودی (۰۰۹۲–۰۱۰۰، ۰۱۰۳، ۰۱۰۴)
+### گروه ۶ — هویت و امنیتِ ورودی (۰۰۹۲–۰۱۰۰، ۰۱۰۳–۰۱۰۵)
 
 | ADR | تصمیمِ اصلی |
 |---|---|
@@ -625,8 +631,9 @@ src/db/                                         ← استخرِ مشترکِ pg
 | 0100 | `rate-store-migrate`: کپیِ سازگارشده نه کدِ مشترک؛ پیشوندِ رزروشدهٔ `RATE_PG_`؛ ساعتِ ابزار `NO_CLOCK` می‌پرتابد؛ سقفِ ۳۰ثانیه برای `status`. |
 | 0103 | `rate-store-grants`: کپیِ سازگارشدهٔ `identity-grants`؛ `rate_state` = `SELECT/INSERT/DELETE` + `UPDATE (tat_ms, expires_at_ms)` فقط ستونی، **هرگز `TRUNCATE`** (حتی از PUBLIC؛ `verify` حقِ مؤثر را می‌سنجد)؛ `DELETE` فقط روی `rate_state` (`purgeExpired`)، نه دفتر. |
 | 0104 | `rate-store-purge`: حلقهٔ نگهداشتِ `purgeExpired` (کپیِ سازگارشدهٔ الگوی `tool-policy-refresher`، نه کدِ مشترک)؛ دورِ چنددسته‌ای با **سقفِ دسته‌های پیاپی** (بارِ پایگاه کران‌دار؛ رسیدن به سقف با دستهٔ پُر ⇒ `saturated`)، شکست ⇒ پس‌رویِ نمایی با لرزشِ فقط‌کاهشی و کدِ بستهٔ شکست + SQLSTATE (`42501` = حقِ DELETE نیست)، مهلتِ پیشینیِ هر دسته، فقط عددِ `۰..batchLimit` موفقیت است؛ ردیفِ زنده هرگز؛ **به برنامه وصل نیست**؛ `Test-Change-Approved`: لنگرِ جهشِ شمارنده از `FACTS` ساخته می‌شود. |
+| 0105 | `rate-store-purge-bootstrap`: بوتِ حلقهٔ نگهداشت با env شکست‌بسته و **پیش‌فرض خاموش** (`RATE_PURGE_LOOP=on` + سه عددِ الزامی بی‌پیش‌فرضِ حدسی)، اعتبارسنجیِ کاملِ **بی‌پایگاه** پیش از هر اتصال، singleton با ادعای همگام، شکستِ بوت ⇒ `release` و ظرفِ پاک، خاموشی فقط `release` (هرگز `close`/`exit`)؛ بی‌اتصال به `/api/health`/ready؛ `humanReview:false` عمداً (بازبینیِ مالک خواسته شده). |
 
-> **پوشش:** هر ۱۰۴ ADR دقیقاً یک ردیف در یکی از شش گروهِ بالا دارد؛ **از برشِ ۰۱۰۱ به بعد ماشین آن را می‌سنجد** (`tooling/architecture-map.repo.test.ts`: مجموعهٔ ردیف‌ها ≡ فایل‌های `docs/adr/`). متنِ خلاصه‌ها تفسیرِ نویسنده است و سنجیده نمی‌شود.
+> **پوشش:** هر ۱۰۵ ADR دقیقاً یک ردیف در یکی از شش گروهِ بالا دارد؛ **از برشِ ۰۱۰۱ به بعد ماشین آن را می‌سنجد** (`tooling/architecture-map.repo.test.ts`: مجموعهٔ ردیف‌ها ≡ فایل‌های `docs/adr/`). متنِ خلاصه‌ها تفسیرِ نویسنده است و سنجیده نمی‌شود.
 
 ## ۹. وضعیتِ فعلیِ پروژه
 
@@ -650,19 +657,19 @@ src/db/                                         ← استخرِ مشترکِ pg
 |---|---|---|---|
 | 1 | **اتصال API/رابط:** نه `src/app/api/auth/*`، نه `/api/ask`، نه APIِ اعتبار؛ هیچ ماژولِ G/D/ledger به `src/app` وصل نیست | بدونِ آن هیچ کاربری ورود نمی‌کند و هیچ پرسشی پرسیده نمی‌شود؛ آزمون‌های «وصل‌نشدن» عمداً سد هستند | routeهای `auth/*` روی `identity-web` + ذخیرهٔ PG، رازها از env با شکست‌بسته؛ با `Test-Change-Approved` برای آزمون‌های `*-source` (handoff 0099، «گام بعد ۴») |
 | 2 | **آداپتورِ پیامک** (`SmsSender` فقط پورت است) با بودجهٔ سراسری/پیشوند | SMS-pumping چندشماره‌ای؛ محدودکنندهٔ نرخ فقط هر شماره/IP را می‌پوشاند (ADR-0098) | آداپتور + بودجه + آزمون |
-| 3 | **نرخ‌گیر در تولید:** ~~`rate-store:grants` نیست~~ **آمد در برشِ ۰۱۰۲** (ADR-0103)؛ حلقهٔ `purgeExpired` **ساخته شد ولی وصل نیست** (برشِ ۰۱۰۳، ADR-0104)؛ سقفِ تعدادِ ردیف هنوز نیست | حقِ زیاد دیده می‌شود، ولی تا وصلِ حلقه جدول رشد می‌کند و نقشِ برنامه برای `purgeExpired` `DELETE` دارد (نقشِ نگهداشتِ جدا تصمیمِ مالک است) | اتصالِ `createRatePurgeLoop` به بوتِ برنامه + پروبِ سلامت (`status().saturated`) + سقفِ ردیف (handoff 0103، «گام بعد») |
+| 3 | **نرخ‌گیر در تولید:** ~~`rate-store:grants` نیست~~ **آمد در برشِ ۰۱۰۲** (ADR-0103)؛ حلقهٔ `purgeExpired` **ساخته شد** (برشِ ۰۱۰۳، ADR-0104) و **به بوت وصل شد، پیش‌فرض خاموش** (برشِ ۰۱۰۴، ADR-0105)؛ پروبِ ready/`/api/health` و سقفِ تعدادِ ردیف هنوز نیست | حقِ زیاد دیده می‌شود، ولی تا روشن‌کردنِ `RATE_PURGE_LOOP` جدول رشد می‌کند، حلقهٔ ناسالم فقط در `getRatePurge(globalThis).status()` دیده می‌شود، و نقشِ برنامه برای `purgeExpired` `DELETE` دارد (نقشِ نگهداشتِ جدا تصمیمِ مالک است) | پروبِ سلامتِ ready (`status().saturated`/`lastFailure`) + سقفِ ردیف (handoff 0104، «گام بعد») |
 | 4 | **رانشِ کپی‌ها:** چهار CLIِ مهاجرتِ کپی‌شده (settlement، tool-policy، identity، rate-store) و سه CLIِ حقوق | یک رفعِ امنیتی باید چندبار اعمال شود؛ آزمونِ parity فقط بخشی را می‌گیرد | **با تأییدِ شما** کیتِ مشترکِ بی‌I/O؛ تا آن زمان آزمونِ parity را نگه دارید |
 | 5 | **بهداشتِ registry:** `status="planned"` برای ۴۵ ماژولِ ساخته‌شده؛ مجازهای بیش‌ازِ استفادهٔ پنج ماژول | داشبوردِ `/` پیشرفت را کمتر از واقع نشان می‌دهد؛ عاملِ تازه گمراه می‌شود | همگام‌سازیِ `status` با تأییدِ مالکِ معماری (فایلِ مشترک و پرریسک) |
 | 6 | **محتوای حقوقی:** عددها بازبینی‌نشده؛ پایگاهِ قانون ساختگی؛ `legal-kb-ingest` (Python)، `eval-set` (گام ۵) ساخته نشده | کیفیتِ واقعیِ پاسخ را نمی‌توان سنجید؛ عددِ بازبینی‌نشده نباید محصولی شود | یک قانونِ کوچک + بازبینیِ حقوقدان + چند ده پرسشِ مرجع (گام‌های ۴–۵ registry) |
-| 7 | **تأییدهای انسانیِ معلق:** ۹۳ ADRِ «پیشنهادی» (از جمله ۰۱۰۱، ۰۱۰۲، ۰۱۰۳ و ۰۱۰۴)؛ بخشِ «تأیید لازم»ِ تحویل‌های ۰۰۴۶–۰۱۰۳ | تا تأیید، «کد ساخته شده» ≠ «تصمیم قطعی شده» | **بدونِ تغییر** (تصمیمِ شما)؛ فهرستِ واقعی را از خودِ یادداشت‌ها بخوانید |
-| 8 | **تأییدِ CIِ لینوکس:** هیچ تگِ `green/*` در مخزن نیست (۹۰ تگِ `pre-risk/*` هست)؛ کفِ ۱۱٬۸۵۵ پس از دیدنِ CIِ گیت‌هاب تأیید می‌شود | G9: «سبز» بدونِ CIِ گیت‌هاب ادعا نمی‌شود | پس از CIِ سبز، `green/<slug>` روی همان کامیت |
+| 7 | **تأییدهای انسانیِ معلق:** ۹۴ ADRِ «پیشنهادی» (از جمله ۰۱۰۱، ۰۱۰۲، ۰۱۰۳، ۰۱۰۴ و ۰۱۰۵)؛ بخشِ «تأیید لازم»ِ تحویل‌های ۰۰۴۶–۰۱۰۴ | تا تأیید، «کد ساخته شده» ≠ «تصمیم قطعی شده» | **بدونِ تغییر** (تصمیمِ شما)؛ فهرستِ واقعی را از خودِ یادداشت‌ها بخوانید |
+| 8 | **تأییدِ CIِ لینوکس:** هیچ تگِ `green/*` در مخزن نیست (۹۱ تگِ `pre-risk/*` هست)؛ کفِ ۱۱٬۹۸۰ پس از دیدنِ CIِ گیت‌هاب تأیید می‌شود | G9: «سبز» بدونِ CIِ گیت‌هاب ادعا نمی‌شود | پس از CIِ سبز، `green/<slug>` روی همان کامیت |
 | 9 | **`AGENTS.md` بخشِ «دستورها» حجیم** (دهها خطِ طولانیِ تصمیم‌نما) | ورودِ تازه‌وارد را کند می‌کند؛ همین‌جا کاهش یافته ولی منبع جدا نشده | بعداً: انتقالِ تاریخچهٔ آن بندها به ADR/READMEها؛ نگهبانِ `docs-path-refs` هنگامِ جابه‌جایی همه را می‌سنجد |
 | 10 | ~~هیچ نگهبانی این فایل را با واقعیت تطبیق نمی‌دهد~~ **حل شد در برشِ ۰۱۰۱** (ADR-0102): `tooling/architecture-map.ts` + آزمونِ زنده؛ **باقیِ محدودیت‌ها:** معنای توضیح‌ها و متنِ خلاصهٔ ADRها، و عددِ «(N export)» سنجیده نمی‌شود (فقط وجودِ نامِ exportهای نام‌برده‌شده) | سند با هر ADR/تحویل/task/فایلِ آزمون/کفِ تازه باید همگام شود، وگرنه CI قرمز است (عمدی) | هنگامِ قرمز شدن، پیامِ هر یافته نشانی می‌دهد؛ روشِ بازتولیدِ عددها: بخش ۱۰ |
 | 11 | **دسکتاپ** (`desktop-*`، ۱۰ ردیف)، `web-app`، `site`، `ui-rtl`، `finance-calc`، `doc-templates-core`، `ocr-pipeline`، `doc-editing-tools` | بخشِ بزرگی از چشم‌انداز؛ هیچ‌کدام شروع نشده (فقط ردیفِ registry) | پس از بندهای ۱ و ۶ |
 
 ### ۹.۳ مسیرِ پیش‌رو
 
-1. **نزدیک (امنیتِ ورودی تکمیل شود):** ~~`rate-store:grants`~~ (✓ آمد: ADR-0103) ← ~~حلقهٔ `purgeExpired`~~ (✓ ساخته شد، **وصل‌نشده**: ADR-0104) ← اتصالِ حلقه به بوت + سقفِ ردیف ← آداپتورِ پیامک با بودجهٔ سراسری ← routeهای `src/app/api/auth/*` (ذخیرهٔ PG، رازهای env، شکست‌بسته). نیازمندِ `Test-Change-Approved` برای آزمون‌های «وصل‌نشدن».
+1. **نزدیک (امنیتِ ورودی تکمیل شود):** ~~`rate-store:grants`~~ (✓ آمد: ADR-0103) ← ~~حلقهٔ `purgeExpired`~~ (✓ ساخته شد: ADR-0104) ← ~~اتصالِ حلقه به بوت~~ (✓ آمد، پیش‌فرض خاموش: ADR-0105) ← پروبِ ready + سقفِ ردیف ← آداپتورِ پیامک با بودجهٔ سراسری ← routeهای `src/app/api/auth/*` (ذخیرهٔ PG، رازهای env، شکست‌بسته). نیازمندِ `Test-Change-Approved` برای آزمون‌های «وصل‌نشدن».
 2. **میان‌مدت (اولین برشِ عمودیِ واقعی، گام ۷/۸ registry):** `/api/ask` = `identity-web` (احراز) ← `identity-ratelimit` ← `ai-orchestrator` (+ `durable-tool-gateway`/`tool-policy-binding` برای پول و سیاست) ← `citation-verifier`؛ و APIِ اعتبار روی `ledger`. شرطِ حقوقی: یک قانونِ واقعیِ کوچکِ بارگذاری‌شده و عددهای بازبینی‌شده (بند ۶).
 3. **بلندمدت:** وب‌اپ و سایتِ معرفی (گام ۹) ← اسکلتِ دسکتاپ و هسته‌ی پرونده (۱۰) ← اسناد/مالی/قانونِ آفلاین/پشتیبان/لایسنس (۱۱) ← OCR (۱۲) ← ویرایشِ اسناد با AI (۱۳).
 4. **در کنارِ همه:** کیتِ مشترکِ CLIها (با تأیید)، همگام‌سازیِ registry، و نگهبانِ تطبیقِ این فایل (✓ آمد: ADR-0102).
@@ -683,11 +690,11 @@ src/db/                                         ← استخرِ مشترکِ pg
 - **راستی‌آزماییِ سریع (اعدادِ بخشِ ۰):**
 
 ```text
-ls src/modules | grep -v registry.ts | wc -l      # ماژول‌ها: 54
-ls docs/adr | wc -l                                 # ADR: 104
-ls docs/handoffs | wc -l                            # تحویل: 103
-grep -n "MIN_PASSED_TESTS =" tooling/ci-tests.ts    # کف: 11855
-grep -l "^وضعیت: پیشنهادی" docs/adr/*.md | wc -l    # پیشنهادی: 93
+ls src/modules | grep -v registry.ts | wc -l      # ماژول‌ها: 55
+ls docs/adr | wc -l                                 # ADR: 105
+ls docs/handoffs | wc -l                            # تحویل: 104
+grep -n "MIN_PASSED_TESTS =" tooling/ci-tests.ts    # کف: 11980
+grep -l "^وضعیت: پیشنهادی" docs/adr/*.md | wc -l    # پیشنهادی: 94
 ```
 
 - **منبع‌های ساخته‌شدن:** درخت، لایه‌ها، `pure`/`humanReview` و وابستگی‌ها از `src/modules/registry.ts` و `import`های واقعیِ `src/modules/*` (به‌جز آزمون‌ها)؛ exportها از `index.ts`ِ هر ماژول؛ ADRها از `docs/adr/`؛ وضعیت از آخرین یادداشتِ تحویل و ساختارِ `src/app` و `src/instrumentation*.ts`.
