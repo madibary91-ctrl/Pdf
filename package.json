@@ -15,7 +15,8 @@
     "rate-store:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tooling/cli/register.mjs tooling/cli/rate-store-migrate.ts",
     "settlement:migrate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tooling/cli/register.mjs tooling/cli/settlement-migrate.ts",
     "settlement:pending": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tooling/cli/register.mjs tooling/cli/settlement-pending-migrate.ts",
-    "backlog:cost": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tooling/cli/register.mjs tooling/cli/backlog-cost.ts"
+    "backlog:cost": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tooling/cli/register.mjs tooling/cli/backlog-cost.ts",
+    "rate-store:grants": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tooling/cli/register.mjs tooling/cli/rate-store-grants.ts"
   },
   "dependencies": {
     "@fontsource-variable/vazirmatn": "^5.3.0",

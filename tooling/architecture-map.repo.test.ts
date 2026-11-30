@@ -76,7 +76,7 @@ describe("tooling: ARCHITECTURE.md — جهش روی سندِ واقعی (نگه
   });
 
   it("عددهای بخش ۰ و کفِ دروازه", () => {
-    caught(mutate(DOC, "**۵۲**", "**۵۳**"), FACTS, "counter");
+    caught(mutate(DOC, "**۵۳**", "**۵۴**"), FACTS, "counter");
     caught(mutate(DOC, `MIN_PASSED_TESTS = ${FACTS.floor}`, `MIN_PASSED_TESTS = ${FACTS.floor - 1}`), FACTS, "counter", "floor-mention");
     caught(mutate(DOC, /(سبز روی )[۰-۹]+( فایل)/, "$1۱$2"), FACTS, "counter");
   });
