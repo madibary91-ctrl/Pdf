@@ -1,0 +1,109 @@
+/**
+ * نوع‌های «حلقهٔ نگهداشتِ دوره‌ایِ ذخیرهٔ نرخ» (ADR-0104، برشِ ۰۱۰۳؛ گامِ ۱ی «گام بعد»ِ تحویل ۰۱۰۲).
+ * زمان‌سنج و ذخیره پورت‌های تزریقی‌اند؛ این ماژول `setTimeout`، `Date`، `process` و هیچ ماژولِ دیگری را نمی‌شناسد
+ * (سازگاریِ ساختاری با `createPgRateStore` و زمان‌سنجِ ریشه را آزمونِ `tooling/rate-store-purge-*.test.ts` قفل می‌کند).
+ */
+
+/** هم‌شکلِ `RefreshTimer`/`LoopTimer`؛ `after` باید با ورودیِ نامعتبر بپرتابد (شکستِ بسته). */
+export interface PurgeTimer {
+  after(fn: () => void, ms: number): unknown;
+  cancel(handle: unknown): void;
+}
+
+/** کوچک‌ترین بخشِ `PgRateStore` که حلقه لازم دارد؛ نتیجه ورودیِ ناشناخته است و بازبینی می‌شود. */
+export interface PurgeableStore {
+  purgeExpired(limit?: number): Promise<number>;
+}
+
+export type PurgeLoopOptions = Readonly<{
+  store: PurgeableStore;
+  timer: PurgeTimer;
+  /** فاصلهٔ پایانِ یک «دور» (یک یا چند دسته) تا آغازِ دورِ بعد. */
+  intervalMs: number;
+  /** سقفِ انتظارِ حلقه برای **یک دسته**؛ پس از آن دسته «بی‌پاسخ» حساب می‌شود و حلقه با پس‌رویِ نمایی ادامه می‌دهد. */
+  attemptDeadlineMs: number;
+  /** همان `statementTimeoutMs`ِ ذخیره (برای سنجشِ رابطه؛ حلقه آن را به ذخیره نمی‌دهد). */
+  storeStatementTimeoutMs: number;
+  /** اندازهٔ هر دسته (`purgeExpired(limit)`)؛ پیش‌فرض ۱۰۰۰. */
+  batchLimit?: number;
+  /** سقفِ دسته‌های پیاپیِ پُر در یک دور؛ رسیدن به آن ⇒ `saturated` و انتظارِ `intervalMs` (بارِ پایگاه کران‌دار می‌ماند)؛ پیش‌فرض ۲۰. */
+  maxBatchesPerRun?: number;
+  /** مکثِ میانِ دسته‌های پیاپیِ پُر؛ پیش‌فرض ۲۵۰. */
+  drainPauseMs?: number;
+  /** نخستین فاصلهٔ پسِ شکست؛ دوبرابر می‌شود تا `maxRetryMs`؛ پیش‌فرض ۵۰۰۰. */
+  retryMs?: number;
+  /** سقفِ پس‌رویِ نمایی؛ پیش‌فرض ۳۰۰٬۰۰۰. */
+  maxRetryMs?: number;
+  /** لرزشِ **فقط رو به کاهش** در فاصله‌های دور/شکست (`d·(1 − j·r)`) تا نمونه‌های هم‌زمان همگام نشوند؛ ۰ تا ۰٫۵؛ پیش‌فرض ۰ (بی‌لرزش). */
+  jitterRatio?: number;
+  /** `() => [0,1)`؛ فقط وقتی `jitterRatio > 0` الزامی است. مقدارِ نامعتبر ⇒ ۰٫۵ (نه شکست). */
+  random?: () => number;
+}>;
+
+export type PurgeConfigError = Readonly<{ code: "INVALID_CONFIG"; message: string; issues: readonly string[] }>;
+export type PurgeResult<T> = Readonly<{ ok: true; value: T }> | Readonly<{ ok: false; error: PurgeConfigError }>;
+
+/**
+ * کدِ شکستِ یک دسته: کدهای بستهٔ `RatePgErrorCode` (کپیِ ساختاری؛ برابری با ماژولِ ذخیره را `tsc` در tooling قفل می‌کند) +
+ * سه کدِ خودِ حلقه. هرگز متنِ خطا، کلید (IP) یا SQL.
+ */
+export type PurgeFailureCode =
+  | "INVALID_INPUT"
+  | "INVALID_ARGUMENT"
+  | "INVALID_CLOCK"
+  | "NOT_MIGRATED"
+  | "MIGRATION_TAMPERED"
+  | "MIGRATION_UNKNOWN"
+  | "UNSAFE_SESSION"
+  | "CORRUPT_DATA"
+  | "DB_ERROR"
+  | "TIMED_OUT"
+  | "PURGE_THREW"
+  | "INVALID_RESULT";
+
+export type PurgeOutcome = "ok" | "failed" | "timed_out";
+
+/**
+ * - `idle`: کار نمی‌کند. - `running`: فعال. - `stopping`: `stop()` منتظرِ پایانِ دستهٔ در جریان است (حداکثر `attemptDeadlineMs`).
+ * - `halted`: زمان‌بندی شکست خورد (`SCHEDULE_FAILED`)؛ حلقه خاموش است و **بی‌صدا نیست** (وضعیت و `start()` دوباره).
+ */
+export type PurgeState = "idle" | "running" | "stopping" | "halted";
+
+export type PurgeStatus = Readonly<{
+  state: PurgeState;
+  haltReason: "SCHEDULE_FAILED" | null;
+  inFlight: boolean;
+  /** دورهای پایان‌یافته (موفق یا شکست‌خورده). */
+  runs: number;
+  /** دسته‌های آغازشده. */
+  batches: number;
+  /** جمعِ ردیف‌های پاک‌شده (اشباع‌شونده در `MAX_SAFE_INTEGER`). */
+  totalPurged: number;
+  /** ردیف‌های پاک‌شدهٔ آخرین دورِ پایان‌یافته (در شکست: تا پیش از آن). */
+  lastRunPurged: number;
+  lastRunBatches: number;
+  lastOutcome: PurgeOutcome | null;
+  consecutiveFailures: number;
+  lastFailure: PurgeFailureCode | null;
+  /** فقط SQLSTATEِ پنج‌نویسه (مثلاً `42501` = حقِ DELETE نیست) یا `null`. */
+  lastPgCode: string | null;
+  /**
+   * آخرین دورِ پایان‌یافته با دسته‌ای پُر به سقفِ `maxBatchesPerRun` رسید ⇒ احتمالاً پسماندِ منقضی از ظرفیتِ پاک‌سازی بیشتر است
+   * (نشانهٔ هشدار برای مالک: بزرگ‌ترکردنِ `batchLimit`/`maxBatchesPerRun` یا کوتاه‌کردنِ `intervalMs`). با اولین دورِ غیرِپُر پاک می‌شود.
+   */
+  saturated: boolean;
+}>;
+
+export type PurgeStartFailureReason = "ALREADY_RUNNING" | "STOPPING" | "SCHEDULE_FAILED";
+export type PurgeStartResult = Readonly<{ started: true }> | Readonly<{ started: false; reason: PurgeStartFailureReason }>;
+/** `abandonedInFlight`: دسته تا سقفِ مهلت پاسخ نداد و رها شد (نتیجه‌اش اگر برسد دورریخته می‌شود). */
+export type PurgeStopResult = Readonly<{ stopped: true; abandonedInFlight: boolean }>;
+
+export interface RatePurgeLoop {
+  /** همگام: نخستین دسته را بی‌درنگ آغاز می‌کند و منتظرش نمی‌ماند. هرگز نمی‌پرتابد. */
+  start(): PurgeStartResult;
+  /** تایمرِ بعدی را لغو می‌کند و برای دستهٔ در جریان حداکثر تا `attemptDeadlineMs` صبر می‌کند. هم‌زمان‌ها یک وعده را شریک‌اند. هرگز نمی‌پرتابد. */
+  stop(): Promise<PurgeStopResult>;
+  /** همگام و بی‌I/O. */
+  status(): PurgeStatus;
+}

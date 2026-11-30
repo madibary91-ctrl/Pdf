@@ -76,7 +76,8 @@ describe("tooling: ARCHITECTURE.md — جهش روی سندِ واقعی (نگه
   });
 
   it("عددهای بخش ۰ و کفِ دروازه", () => {
-    caught(mutate(DOC, "**۵۳**", "**۵۴**"), FACTS, "counter");
+    const fa = (n: number): string => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)] as string);
+    caught(mutate(DOC, `**${fa(FACTS.moduleDirs.length)}**`, `**${fa(FACTS.moduleDirs.length + 1)}**`), FACTS, "counter");
     caught(mutate(DOC, `MIN_PASSED_TESTS = ${FACTS.floor}`, `MIN_PASSED_TESTS = ${FACTS.floor - 1}`), FACTS, "counter", "floor-mention");
     caught(mutate(DOC, /(سبز روی )[۰-۹]+( فایل)/, "$1۱$2"), FACTS, "counter");
   });
