@@ -10,6 +10,14 @@ export interface PurgeTimer {
   cancel(handle: unknown): void;
 }
 
+/**
+ * ساعتِ تزریقیِ **اختیاریِ** حلقه (ADR-0107): فقط برای مهرِ زمانِ `lastSuccessAtMs`/`dueAtMs` در `status()`؛ هرگز تصمیمِ زمان‌بندی از آن گرفته نمی‌شود
+ * (زمان‌بندی فقط با `timer`). نبودنِ ساعت ⇒ هر دو `null` و رفتارِ حلقه دقیقاً مثلِ پیش. مقدارِ نامعتبر/پرتاب ⇒ آن مهر `null`/بی‌به‌روزرسانی، هرگز شکستِ حلقه.
+ */
+export interface PurgeClock {
+  now(): number;
+}
+
 /** کوچک‌ترین بخشِ `PgRateStore` که حلقه لازم دارد؛ نتیجه ورودیِ ناشناخته است و بازبینی می‌شود. */
 export interface PurgeableStore {
   purgeExpired(limit?: number): Promise<number>;
@@ -38,6 +46,8 @@ export type PurgeLoopOptions = Readonly<{
   jitterRatio?: number;
   /** `() => [0,1)`؛ فقط وقتی `jitterRatio > 0` الزامی است. مقدارِ نامعتبر ⇒ ۰٫۵ (نه شکست). */
   random?: () => number;
+  /** ساعتِ اختیاری برای مهرِ زمانِ `status()` (ADR-0107)؛ نبودن ⇒ `lastSuccessAtMs`/`dueAtMs` اصلاً در وضعیت نمی‌آیند. */
+  clock?: PurgeClock;
 }>;
 
 export type PurgeConfigError = Readonly<{ code: "INVALID_CONFIG"; message: string; issues: readonly string[] }>;
@@ -92,6 +102,22 @@ export type PurgeStatus = Readonly<{
    * (نشانهٔ هشدار برای مالک: بزرگ‌ترکردنِ `batchLimit`/`maxBatchesPerRun` یا کوتاه‌کردنِ `intervalMs`). با اولین دورِ غیرِپُر پاک می‌شود.
    */
   saturated: boolean;
+  /**
+   * **فقط وقتی `clock` داده شده** (وگرنه کلید نیست و شکلِ وضعیت مثلِ پیش است). زمانِ (میلی‌ثانیهٔ ساعتِ تزریقی) آخرین دسته‌ای که **موفق** شد؛
+   * `null` = تا کنون موفقیتی دیده نشده (یا ساعت در آن لحظه نامعتبر بود). ساعتِ نامعتبر مقدارِ پیشین را پاک نمی‌کند؛ با `stop()`/`start()` صفر نمی‌شود (ADR-0107).
+   */
+  lastSuccessAtMs?: number | null;
+  /**
+   * «سررسیدِ پیشرفت» (ADR-0107): زمانی که حلقه وعده داده تا آن‌جا کاری **دیده‌شدنی** کرده باشد — آغازِ دستهٔ بعد (زمان‌سنج)، یا پایانِ دستهٔ در جریان (نگهبانِ مهلت).
+   * **فقط با `clock`** (وگرنه کلید نیست)؛ در `running`/`stopping` و با ساعتِ معتبر عدد، وگرنه `null`. سررسیدِ گذشته (بیشتر از تأخیرِ عادیِ زمان‌سنج) = «زنده ولی ساکت».
+   * خودِ حلقه آن را تفسیر نمی‌کند؛ مرزِ تأخیر سیاستِ پروب است.
+   */
+  dueAtMs?: number | null;
+  /**
+   * **فقط با `clock`.** ساعتِ همان ساعتِ تزریقی در **لحظهٔ خواندنِ `status()`** (`null` اگر ساعت همان لحظه نامعتبر بود). سنجشِ کهنگی (`observedAtMs − dueAtMs`)
+   * باید با همین مهر باشد، نه ساعتِ دیگری، تا دو ساعتِ ناهم‌مقیاس سررسید را جعل نکنند (ADR-0107).
+   */
+  observedAtMs?: number | null;
 }>;
 
 export type PurgeStartFailureReason = "ALREADY_RUNNING" | "STOPPING" | "SCHEDULE_FAILED";

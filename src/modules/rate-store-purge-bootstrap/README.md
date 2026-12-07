@@ -33,3 +33,6 @@ RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock tim
 
 ## آزمون‌ها
 `env.test.ts` (سیاستِ env، مرزِ ورودیِ خصمانه، نشتِ مقدار) · `bootstrap.test.ts` (خاموش، شکست‌بسته، singleton و هم‌زمانی، پاک‌سازیِ شکستِ بوت، خاموشیِ مرتب و سیگنال، stop در حینِ بوت، بی‌نشت) · و در `tooling/`: `rate-store-purge-bootstrap-source.test.ts` (registry، نگهبانِ منبع، مستندات) و `rate-store-purge-bootstrap.pg.test.ts` (PG واقعی با زمان‌سنج و گلوی واقعی). گلو: `src/instrumentation-rate-purge.test.ts` و `src/instrumentation.rate-purge.test.ts`.
+
+## ساعتِ حلقه (ADR-0107)
+بوت همان ساعتِ تزریقیِ خودش (`clock.now`) را — فقط اگر شکلش درست باشد — به حلقه می‌دهد تا `status().loop` سه مهرِ زمانِ کهنگی (`lastSuccessAtMs`/`dueAtMs`/`observedAtMs`) را بدهد؛ ساعتِ خراب را ذخیره گزارش می‌کند و حلقه بی‌مهر ساخته می‌شود (`issues` ی بوت عوض نمی‌شود). تفسیرِ کهنگی با پروب است (`rate-purge-probe`).

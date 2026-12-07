@@ -68,7 +68,7 @@ function classifyError(e: unknown): Classified {
 export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<RatePurgeLoop> {
   const parsed = parseOptions(options);
   if (!parsed.ok) return parsed;
-  const { purge, after, cancel, random, intervalMs, attemptDeadlineMs, batchLimit, maxBatchesPerRun, drainPauseMs, retryMs, maxRetryMs, jitterRatio } = parsed.value;
+  const { purge, after, cancel, random, now, intervalMs, attemptDeadlineMs, batchLimit, maxBatchesPerRun, drainPauseMs, retryMs, maxRetryMs, jitterRatio } = parsed.value;
 
   let phase: PurgeState = "idle";
   let haltReason: "SCHEDULE_FAILED" | null = null;
@@ -91,6 +91,8 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
   let lastFailure: PurgeFailureCode | null = null;
   let lastPgCode: string | null = null;
   let saturated = false;
+  let lastSuccessAtMs: number | null = null;
+  let dueAtMs: number | null = null;
 
   const safeCancel = (handle: unknown): void => {
     try {
@@ -113,11 +115,28 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     return Math.max(1, Math.round(base * (1 - jitterRatio * x)));
   };
 
+  /** ساعتِ تزریقی ورودیِ ناشناخته است: فقط عددِ صحیحِ امنِ نامنفی مهر می‌شود؛ پرتاب/نامعتبر ⇒ `null` (هرگز شکستِ حلقه؛ ADR-0107). */
+  const readNow = (): number | null => {
+    try {
+      const v = now === null ? undefined : now();
+      return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  const dueIn = (delayMs: number): number | null => {
+    const t = readNow();
+    if (t === null) return null;
+    const d = t + delayMs;
+    return Number.isSafeInteger(d) ? d : null;
+  };
+
   const backoff = (n: number): number => Math.min(maxRetryMs, retryMs * 2 ** Math.min(Math.max(n - 1, 0), 30));
 
   const halt = (): void => {
     phase = "halted";
     haltReason = "SCHEDULE_FAILED";
+    dueAtMs = null;
   };
 
   /** پایانِ یک دور: شمارنده‌ها ثبت و صفر می‌شوند؛ `sat === null` ⇒ `saturated` دست‌نخورده. */
@@ -132,6 +151,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
 
   function resolveStop(abandoned: boolean): void {
     phase = "idle";
+    dueAtMs = null;
     const resolve = stopResolve;
     stopResolve = undefined;
     stopPromise = undefined;
@@ -148,6 +168,8 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
       failures = 0;
       lastFailure = null;
       lastPgCode = null;
+      const t = readNow();
+      if (t !== null) lastSuccessAtMs = t;
       totalPurged = saturating(totalPurged + c.count);
       runPurged = saturating(runPurged + c.count);
       runBatches += 1;
@@ -180,6 +202,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     try {
       nextHandle = after(() => onTick(mine), delayMs);
       hasNext = true;
+      dueAtMs = dueIn(delayMs);
     } catch {
       hasNext = false;
       halt();
@@ -201,6 +224,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
       return false;
     }
     inflight = attempt;
+    dueAtMs = dueIn(attemptDeadlineMs);
     batches = saturating(batches + 1);
     new Promise<unknown>((resolve) => resolve(purge(batchLimit))).then(
       (r) => settle(attempt, classifyResult(r, batchLimit), false),
@@ -233,6 +257,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     if (inflight === null) {
       phase = "idle";
       haltReason = null;
+      dueAtMs = null;
       return Promise.resolve(Object.freeze({ stopped: true, abandonedInFlight: false }));
     }
     phase = "stopping";
@@ -241,6 +266,10 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     });
     return stopPromise;
   };
+
+  /** مهرهای زمان **فقط با ساعتِ تزریقی** در `status()` می‌آیند؛ بی‌ساعت ⇒ شکلِ وضعیت دقیقاً مثلِ پیش از ADR-0107. */
+  const timing = (): Readonly<{ lastSuccessAtMs: number | null; dueAtMs: number | null; observedAtMs: number | null }> | null =>
+    now === null ? null : { lastSuccessAtMs, dueAtMs: phase === "running" || phase === "stopping" ? dueAtMs : null, observedAtMs: readNow() };
 
   const status = (): PurgeStatus =>
     Object.freeze({
@@ -257,6 +286,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
       lastFailure,
       lastPgCode,
       saturated,
+      ...timing(),
     });
 
   return { ok: true, value: Object.freeze({ start, stop, status }) };

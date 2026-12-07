@@ -8,6 +8,18 @@ import { installProbeSource } from "@/modules/rate-purge-probe";
 
 type StatusReader = { status: () => { state: unknown; loop: unknown } };
 
+/**
+ * مهرهای زمانِ کهنگی (ADR-0107): فقط اگر حلقه هر سه کلیدِ `dueAtMs`، `lastSuccessAtMs` و `observedAtMs` را (به‌عنوان ویژگیِ خودِ شیء) گزارش کرده باشد؛
+ * وگرنه `undefined` ⇒ «گزارش‌نشده» و پروب سنجشی نمی‌کند. مقدارها خام می‌روند و اعتبارسنجی با پروب است (مقدارِ نامعتبر ⇒ ۵۰۳، نه نادیده).
+ * ساعت از **خودِ حلقه** می‌آید (`observedAtMs`: همان ساعتِ تزریقیِ لحظهٔ خواندن)؛ این گلو ساعتی نمی‌شناسد و دو ساعتِ ناهم‌مقیاس را نمی‌سنجد.
+ */
+function timingOf(loop: unknown): { nowMs: unknown; dueAtMs: unknown; lastSuccessAtMs: unknown } | undefined {
+  if (typeof loop !== "object" || loop === null) return undefined;
+  if (!Object.hasOwn(loop, "dueAtMs") || !Object.hasOwn(loop, "lastSuccessAtMs") || !Object.hasOwn(loop, "observedAtMs")) return undefined;
+  const l = loop as { dueAtMs: unknown; lastSuccessAtMs: unknown; observedAtMs: unknown };
+  return { nowMs: l.observedAtMs, dueAtMs: l.dueAtMs, lastSuccessAtMs: l.lastSuccessAtMs };
+}
+
 export function publishRatePurgeProbe(store: unknown, outcome: unknown): boolean {
   try {
     if (typeof outcome !== "object" || outcome === null) return false;
@@ -20,7 +32,8 @@ export function publishRatePurgeProbe(store: unknown, outcome: unknown): boolean
       return installProbeSource(store, {
         read: () => {
           const s = h.status();
-          return { phase: "active", handle: s.state, loop: s.loop };
+          const timing = timingOf(s.loop);
+          return timing === undefined ? { phase: "active", handle: s.state, loop: s.loop } : { phase: "active", handle: s.state, loop: s.loop, timing };
         },
       });
     }

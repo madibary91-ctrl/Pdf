@@ -34,6 +34,7 @@ const KEYS = [
   "maxRetryMs",
   "jitterRatio",
   "random",
+  "clock",
 ] as const;
 
 export type ParsedOptions = Readonly<{
@@ -41,6 +42,8 @@ export type ParsedOptions = Readonly<{
   after: (fn: () => void, ms: number) => unknown;
   cancel: (handle: unknown) => void;
   random: () => unknown;
+  /** ساعتِ اختیاری؛ نبودن ⇒ `null` (فیلدهای مهرِ زمان اصلاً در `status()` نمی‌آیند). */
+  now: (() => unknown) | null;
   intervalMs: number;
   attemptDeadlineMs: number;
   batchLimit: number;
@@ -124,6 +127,10 @@ export function parseOptions(options: unknown): { ok: true; value: ParsedOptions
   const random = got["random"];
   if (random !== undefined && typeof random !== "function") issues.push("random");
   if (jitterRatio !== undefined && jitterRatio > 0 && typeof random !== "function") issues.push("random");
+  // ساعتِ اختیاری (ADR-0107): اگر داده شد باید شیءِ دارای `now` باشد (شکستِ بسته؛ ساعتِ نیمه‌کاره بی‌صدا «بی‌ساعت» نمی‌شود).
+  const clock = got["clock"];
+  const nowFn = clock === undefined ? undefined : member(clock, "now");
+  if (clock !== undefined && typeof nowFn !== "function") issues.push("clock");
 
   if (attemptDeadlineMs !== undefined && storeTimeout !== undefined && storeTimeout * L.statementsPerAttempt > attemptDeadlineMs) {
     issues.push("relation:3*storeStatementTimeoutMs<=attemptDeadlineMs");
@@ -134,6 +141,7 @@ export function parseOptions(options: unknown): { ok: true; value: ParsedOptions
   const fnPurge = purge as (limit: number) => Promise<unknown>;
   const fnAfter = after as (fn: () => void, ms: number) => unknown;
   const fnCancel = cancel as (h: unknown) => void;
+  const fnNow = typeof nowFn === "function" ? (nowFn as () => unknown) : undefined;
   const fnRandom = typeof random === "function" ? (random as () => unknown) : (): unknown => 0.5;
   return {
     ok: true,
@@ -142,6 +150,7 @@ export function parseOptions(options: unknown): { ok: true; value: ParsedOptions
       after: (fn: () => void, ms: number) => fnAfter.call(timer, fn, ms),
       cancel: (h: unknown) => void fnCancel.call(timer, h),
       random: () => fnRandom.call(undefined),
+      now: fnNow === undefined ? null : () => fnNow.call(clock),
       intervalMs: intervalMs as number,
       attemptDeadlineMs: attemptDeadlineMs as number,
       batchLimit: batchLimit as number,

@@ -2,7 +2,7 @@
  * rate-purge-probe — اعتبارسنجیِ سختِ خروجیِ منبع. ورودی `unknown`؛ فیلدهای اضافه نادیده، فیلدِ ناقص/بیرون از مجموعهٔ بسته ⇒ `null`
  * (⇒ «INVALID_SNAPSHOT»). هیچ رشتهٔ آزادی به بدنهٔ پروب نمی‌رسد: فقط الگوهای بستهٔ زیر.
  */
-import type { BootFailureCode, HandleState, LoopState, LoopView, Snapshot } from "./types";
+import type { BootFailureCode, HandleState, LoopState, LoopView, Snapshot, Timing } from "./types";
 
 export const BOOT_FAILURE_CODES: readonly BootFailureCode[] = Object.freeze(["INVALID_ENV", "INVALID_CONFIG", "STORE_INVALID", "DATABASE_UNAVAILABLE", "START_FAILED"] as const);
 const HANDLE_STATES: readonly HandleState[] = ["starting", "running", "stopping", "stopped"];
@@ -35,6 +35,18 @@ export function parseLoop(v: unknown): LoopView | null {
   return { state: state as LoopState, haltReason, inFlight, runs, consecutiveFailures, lastFailure, lastPgCode, saturated };
 }
 
+/** مهرهای زمان (ADR-0107): همه عددِ صحیحِ ایمنِ نامنفی؛ `dueAtMs`/`lastSuccessAtMs` می‌توانند `null` باشند؛ هر چیزِ دیگر ⇒ `null`. */
+export function parseTiming(v: unknown): Timing | null {
+  if (!isObject(v)) return null;
+  const nowMs = own(v, "nowMs");
+  const dueAtMs = own(v, "dueAtMs");
+  const lastSuccessAtMs = own(v, "lastSuccessAtMs");
+  if (!isCount(nowMs)) return null;
+  if (dueAtMs !== null && !isCount(dueAtMs)) return null;
+  if (lastSuccessAtMs !== null && !isCount(lastSuccessAtMs)) return null;
+  return { nowMs, dueAtMs, lastSuccessAtMs };
+}
+
 export function parseSnapshot(v: unknown): Snapshot | null {
   if (!isObject(v)) return null;
   const phase = own(v, "phase");
@@ -47,9 +59,13 @@ export function parseSnapshot(v: unknown): Snapshot | null {
     const handle = own(v, "handle");
     if (typeof handle !== "string" || !HANDLE_STATES.includes(handle as HandleState)) return null;
     const rawLoop = own(v, "loop");
-    if (rawLoop === null) return { phase: "active", handle: handle as HandleState, loop: null };
+    // `timing` اختیاری است: نبودنِ کلید = گزارش‌نشده؛ کلیدِ موجودِ نامعتبر (حتی `null`/`undefined` صریح) ⇒ نمایشِ نامعتبر.
+    const timing = Object.hasOwn(v, "timing") ? parseTiming(v["timing"]) : undefined;
+    if (timing === null) return null;
+    const extra = timing === undefined ? {} : { timing };
+    if (rawLoop === null) return { phase: "active", handle: handle as HandleState, loop: null, ...extra };
     const loop = parseLoop(rawLoop);
-    return loop === null ? null : { phase: "active", handle: handle as HandleState, loop };
+    return loop === null ? null : { phase: "active", handle: handle as HandleState, loop, ...extra };
   }
   return null;
 }

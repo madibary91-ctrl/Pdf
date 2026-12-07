@@ -27,10 +27,21 @@ export type LoopView = Readonly<{
   saturated: boolean;
 }>;
 
+/**
+ * مهرهای زمانِ **اختیاریِ** نمایشِ `active` (ADR-0107). منبع (گلو) آن‌ها را کنارِ `loop` می‌گذارد، نه درونِ آن (کلیدهای `LoopView` قفل‌اند):
+ * `nowMs` ساعتِ لحظهٔ خواندن، `dueAtMs` سررسیدِ پیشرفتِ حلقه (`null` = حلقه نمی‌داند)، `lastSuccessAtMs` آخرین موفقیت (`null` = هنوز نه).
+ * نبودنِ کلیدِ `timing` ≠ `null`: «گزارش‌نشده» است و هیچ سنجشِ کهنگی‌ای انجام نمی‌شود؛ حضورِ نامعتبرش ⇒ `INVALID_SNAPSHOT`.
+ */
+export type Timing = Readonly<{
+  nowMs: number;
+  dueAtMs: number | null;
+  lastSuccessAtMs: number | null;
+}>;
+
 export type Snapshot =
   | Readonly<{ phase: "disabled" }>
   | Readonly<{ phase: "failed"; code: BootFailureCode }>
-  | Readonly<{ phase: "active"; handle: HandleState; loop: LoopView | null }>;
+  | Readonly<{ phase: "active"; handle: HandleState; loop: LoopView | null; timing?: Timing }>;
 
 /**
  * منبعِ پروب که گلوی برنامه روی ظرف می‌گذارد. `read` همگام و بی‌I/O است و خروجی‌اش `unknown` تلقی می‌شود (اعتبارسنجی با این ماژول است).
@@ -49,9 +60,17 @@ export type ProbeReason =
   | "LOOP_MISSING"
   | "LOOP_HALTED"
   | "LOOP_STOPPING"
-  | "LOOP_FAILING";
+  | "LOOP_FAILING"
+  | "LOOP_STALE";
 
 /** جزئیاتِ حلقه برای اپراتور؛ فقط عددِ صحیح، بولین و کدهای بسته. `null` وقتی حلقه‌ای نیست. */
+/**
+ * کهنگیِ حلقه (ADR-0107): `fresh` = سررسیدِ پیشرفت نگذشته یا فقط در تأخیرِ مجازِ زمان‌سنج؛ `stale` = حلقه «زنده ولی ساکت» است (ready را ۵۰۳ می‌کند)؛
+ * `unknown` = حلقه سررسید نمی‌داند (بی‌ساعتِ معتبر) — هشدار، نه شکست. `overdueMs` = گذشته از سررسید (۰ اگر نگذشته)؛
+ * `lastSuccessAgeMs` = سنِ آخرین موفقیت (`null` = موفقیتی نبوده).
+ */
+export type Freshness = Readonly<{ status: "fresh" | "stale" | "unknown"; overdueMs: number; lastSuccessAgeMs: number | null }>;
+
 export type ProbeDetail = Readonly<{
   loopState: LoopState;
   haltReason: "SCHEDULE_FAILED" | null;
@@ -61,6 +80,8 @@ export type ProbeDetail = Readonly<{
   lastPgCode: string | null;
   /** هشدار، نه شکست: پسماندِ منقضی از ظرفیتِ پاک‌سازی بیشتر است (ready را ۵۰۳ نمی‌کند). */
   saturated: boolean;
+  /** فقط وقتی منبع مهرِ زمان گزارش کرده و حلقه `running` است (ADR-0107)؛ وگرنه کلید نیست و `detail` همان هفت‌کلیدِ پیشین است. */
+  freshness?: Freshness;
 }>;
 
 export type ProbeBody = Readonly<{

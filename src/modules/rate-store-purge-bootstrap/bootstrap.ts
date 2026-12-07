@@ -71,7 +71,20 @@ function makeEmit(log: unknown): (event: PurgeBootstrapEvent) => void {
   };
 }
 
-function loopOptions(s: Enabled, store: PurgeLoopOptions["store"], timer: PurgeLoopOptions["timer"], random: unknown): PurgeLoopOptions {
+/**
+ * ساعتِ حلقه (ADR-0107): همان ساعتِ تزریقیِ بوت، **فقط اگر شکلش درست باشد** (شیءِ دارای `now`)؛ ساعتِ خراب را ذخیره (`INVALID_CLOCK`) گزارش می‌کند و
+ * حلقه آن را دوباره‌گزارش نمی‌کند (کدِ `issues` ی بوتِ موجود عوض نمی‌شود). دسترسیِ پرتاب‌کننده ⇒ «بی‌ساعت».
+ */
+function loopClock(clock: unknown): PurgeLoopOptions["clock"] | undefined {
+  try {
+    return typeof clock === "object" && clock !== null && typeof (clock as { now?: unknown }).now === "function" ? (clock as NonNullable<PurgeLoopOptions["clock"]>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function loopOptions(s: Enabled, store: PurgeLoopOptions["store"], timer: PurgeLoopOptions["timer"], random: unknown, clock: unknown): PurgeLoopOptions {
+  const lc = loopClock(clock);
   return {
     store,
     timer,
@@ -86,6 +99,7 @@ function loopOptions(s: Enabled, store: PurgeLoopOptions["store"], timer: PurgeL
     ...(s.jitterPercent !== null ? { jitterRatio: s.jitterPercent / 100 } : {}),
     // `random` فقط با لرزش می‌رود؛ نبودنش با لرزش ⇒ خطای پیکربندیِ حلقه (`random`).
     ...(typeof random === "function" ? { random: random as () => number } : {}),
+    ...(lc !== undefined ? { clock: lc } : {}),
   };
 }
 
@@ -253,7 +267,7 @@ export async function startRatePurgeBootstrap(config: PurgeBootstrapConfig): Pro
     const sOpts = storeOptions(s, clock as RatePgStoreOptions["clock"]);
 
     // ۴) اعتبارسنجیِ بی‌پایگاه: حلقهٔ آزمایشی (هرگز start نمی‌شود) و ذخیرهٔ آزمایشی با پایگاهِ ساختگیِ هرگز-صدا-نخورده.
-    const dryLoop = createRatePurgeLoop(loopOptions(s, { purgeExpired: () => Promise.resolve(0) }, timer as PurgeLoopOptions["timer"], random));
+    const dryLoop = createRatePurgeLoop(loopOptions(s, { purgeExpired: () => Promise.resolve(0) }, timer as PurgeLoopOptions["timer"], random, clock));
     const dryDb = { execute: () => Promise.reject(new Error("dry")), transaction: () => Promise.reject(new Error("dry")) };
     const dryStore = createStore(dryDb, sOpts);
     const problems: string[] = [];
@@ -308,7 +322,7 @@ export async function startRatePurgeBootstrap(config: PurgeBootstrapConfig): Pro
       const made = createStore(db, sOpts);
       if (made.ok !== true) return await abort("DATABASE_UNAVAILABLE", [`rate-store:${String(made.error.code).replace(/[^A-Z_]/g, "?").slice(0, 32)}`]);
       store = made.value;
-      const l = createRatePurgeLoop(loopOptions(s, store, timer as PurgeLoopOptions["timer"], random));
+      const l = createRatePurgeLoop(loopOptions(s, store, timer as PurgeLoopOptions["timer"], random, clock));
       if (!l.ok) return await abort("INVALID_CONFIG", l.error.issues.map(issueName));
       loop = l.value;
     } catch {
