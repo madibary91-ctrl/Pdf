@@ -24,7 +24,7 @@ RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock tim
 - بی‌import جز دو رابطِ عمومیِ `rate-store-pg` و `rate-store-purge`؛ هیچ `process`/`Date`/`Math.random`/`setTimeout`/`console` در ماژول نیست (آزمونِ منبع در `tooling/rate-store-purge-bootstrap-source.test.ts`).
 
 ## محدودیت‌ها (صادقانه)
-- **پروبِ `ready` و `/api/health` هنوز به `status()` وصل نیست:** حلقه‌ای که برای همیشه `42501`/`NOT_MIGRATED` می‌گیرد فقط در `getRatePurge(globalThis).status()` (و در لاگِ رویدادهای ماژول؛ حلقه خودش لاگ نمی‌دهد) دیده می‌شود، نه در پروبِ سلامت. برشِ بعد.
+- **پروبِ سلامت آمد (برشِ ۰۱۰۵، ADR-0106) ولی پلتفرم به آن وصل نیست:** `/api/health/rate-purge/{live,startup,ready}` (ماژولِ `rate-purge-probe`) `status()` را با اعتبارسنجیِ سخت می‌خواند (گلوی `src/instrumentation-rate-purge-probe.ts` پس از بوت منبع را نصب می‌کند)؛ `/api/health`ی پایه هنوز به حلقه وصل نیست و «حلقهٔ زنده ولی ساکت» دیده نمی‌شود (`status()` زمانِ آخرین موفقیت ندارد).
 - **لاگِ شکستِ هر دسته نیست:** رویدادهای `purge.*` فقط چرخهٔ عمرند (disabled/started/failed/stopped)؛ شکستِ دوره‌ایِ دسته‌ها فقط در `status()` است.
 - **اجارهٔ استخر تا خاموشیِ حلقه نگه داشته می‌شود:** با `SIGTERM` هم‌زمان میزبان‌های تسویه/سیاست و این حلقه خاموش می‌شوند؛ اگر حلقه آخرین اجاره‌دار باشد `pool.end()` را کسی صدا نمی‌زند (فرایند به‌هرحال با `exit` میزبان/Next تمام می‌شود). ترتیبِ خاموشیِ میان سه مصرف‌کننده تضمین نشده.
 - **`stop()` در حینِ `openDatabase` ی هرگز-تمام‌نشونده منتظر می‌ماند** (زمان‌سنجی برای بازکردنِ پایگاه نیست؛ `openSharedDatabase` فقط import پویا و اجارهٔ بی‌اتصال است).

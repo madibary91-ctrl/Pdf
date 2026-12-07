@@ -8,10 +8,11 @@ import { startRatePurgeBootstrap } from "@/modules/rate-store-purge-bootstrap";
 import type { PurgeBootstrapEvent } from "@/modules/rate-store-purge-bootstrap";
 import { createNodeSignalSource } from "@/modules/settlement-host";
 import { createNodeTimer } from "@/modules/settlement-runtime";
+import { publishRatePurgeProbe } from "./instrumentation-rate-purge-probe";
 import { openSharedDatabase } from "./instrumentation-shared";
 
 export async function registerRatePurge(): Promise<void> {
-  await startRatePurgeBootstrap({
+  const outcome = await startRatePurgeBootstrap({
     env: process.env,
     store: globalThis,
     openDatabase: openSharedDatabase,
@@ -21,4 +22,6 @@ export async function registerRatePurge(): Promise<void> {
     signals: createNodeSignalSource(),
     log: (event: PurgeBootstrapEvent) => console.log(JSON.stringify({ scope: "rate-purge", ...event })),
   });
+  // منبعِ پروبِ `/api/health/rate-purge/*` (ADR-0106): انتشارش هرگز بوتِ سرور را نمی‌شکند؛ نصب‌نشدن ⇒ پروب unknown/۵۰۳.
+  if (!publishRatePurgeProbe(globalThis, outcome)) console.error(JSON.stringify({ scope: "rate-purge", type: "probe.publish.skipped" }));
 }
