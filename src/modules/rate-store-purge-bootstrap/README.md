@@ -25,7 +25,7 @@ RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock tim
 
 ## محدودیت‌ها (صادقانه)
 - **پروبِ سلامت آمد (برشِ ۰۱۰۵، ADR-0106) ولی پلتفرم به آن وصل نیست:** `/api/health/rate-purge/{live,startup,ready}` (ماژولِ `rate-purge-probe`) `status()` را با اعتبارسنجیِ سخت می‌خواند (گلوی `src/instrumentation-rate-purge-probe.ts` پس از بوت منبع را نصب می‌کند)؛ `/api/health`ی پایه هنوز به حلقه وصل نیست و «حلقهٔ زنده ولی ساکت» دیده نمی‌شود (`status()` زمانِ آخرین موفقیت ندارد).
-- **لاگِ شکستِ هر دسته نیست:** رویدادهای `purge.*` فقط چرخهٔ عمرند (disabled/started/failed/stopped)؛ شکستِ دوره‌ایِ دسته‌ها فقط در `status()` است.
+- **لاگِ شکستِ دسته‌ها دبونس‌شده است (ADR-0108)،** نه یک خط به‌ازای هر دسته: `purge.loop.failing` در شکستِ پیاپیِ ۳، ۶، ۱۲، … (نه ۱ و ۲). «ساکتِ زنده» (`LOOP_STALE`) هنوز فقط در پروب است.
 - **اجارهٔ استخر تا خاموشیِ حلقه نگه داشته می‌شود:** با `SIGTERM` هم‌زمان میزبان‌های تسویه/سیاست و این حلقه خاموش می‌شوند؛ اگر حلقه آخرین اجاره‌دار باشد `pool.end()` را کسی صدا نمی‌زند (فرایند به‌هرحال با `exit` میزبان/Next تمام می‌شود). ترتیبِ خاموشیِ میان سه مصرف‌کننده تضمین نشده.
 - **`stop()` در حینِ `openDatabase` ی هرگز-تمام‌نشونده منتظر می‌ماند** (زمان‌سنجی برای بازکردنِ پایگاه نیست؛ `openSharedDatabase` فقط import پویا و اجارهٔ بی‌اتصال است).
 - **چند نمونهٔ سرور هر کدام حلقهٔ خود را دارند** (ADR-0104)؛ انتخابِ «یک نمونه» تصمیمِ بعدی است.
@@ -36,3 +36,6 @@ RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock tim
 
 ## ساعتِ حلقه (ADR-0107)
 بوت همان ساعتِ تزریقیِ خودش (`clock.now`) را — فقط اگر شکلش درست باشد — به حلقه می‌دهد تا `status().loop` سه مهرِ زمانِ کهنگی (`lastSuccessAtMs`/`dueAtMs`/`observedAtMs`) را بدهد؛ ساعتِ خراب را ذخیره گزارش می‌کند و حلقه بی‌مهر ساخته می‌شود (`issues` ی بوت عوض نمی‌شود). تفسیرِ کهنگی با پروب است (`rate-purge-probe`).
+
+## لاگِ شکستِ دسته‌ها (ADR-0108)
+بوت به حلقهٔ **واقعی** (نه حلقهٔ آزمایشیِ اعتبارسنجی) `onEvent` می‌دهد و `createPurgeFailureLog` (داخلِ `bootstrap.ts`؛ فایلِ تازه نه، چون فهرستِ فایل‌های منبع با آزمون قفل است) آن را به سه رویدادِ بسته ترجمه می‌کند: `purge.loop.failing {code, pgCode, consecutiveFailures, sinceLastSuccessMs}` در شکستِ پیاپیِ `3·2^k` (لگاریتمی)، `purge.loop.recovered {failedBatches, downMs}` فقط پس از دوره‌ای که `failing` لاگ شده بود (یک بار)، و `purge.loop.halted {reason}` (بی‌دبونس). کدِ نامعتبر ⇒ `UNKNOWN`، SQLSTATE نامعتبر ⇒ `null`؛ ساعتِ بد فقط فاصله‌ها را `null` می‌کند و دبونس را عوض نمی‌کند؛ هیچ متنِ خطایی نمی‌آید. گلوی `instrumentation-rate-purge.ts` دست‌نخورده است و رویدادها را با `scope:"rate-purge"` چاپ می‌کند. آزمون: `failure-log.test.ts` + `tooling/rate-purge-failure-log.test.ts`.

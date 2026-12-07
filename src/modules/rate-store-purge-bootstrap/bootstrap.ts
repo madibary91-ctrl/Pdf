@@ -83,7 +83,7 @@ function loopClock(clock: unknown): PurgeLoopOptions["clock"] | undefined {
   }
 }
 
-function loopOptions(s: Enabled, store: PurgeLoopOptions["store"], timer: PurgeLoopOptions["timer"], random: unknown, clock: unknown): PurgeLoopOptions {
+function loopOptions(s: Enabled, store: PurgeLoopOptions["store"], timer: PurgeLoopOptions["timer"], random: unknown, clock: unknown, onEvent?: (event: unknown) => void): PurgeLoopOptions {
   const lc = loopClock(clock);
   return {
     store,
@@ -100,10 +100,106 @@ function loopOptions(s: Enabled, store: PurgeLoopOptions["store"], timer: PurgeL
     // `random` فقط با لرزش می‌رود؛ نبودنش با لرزش ⇒ خطای پیکربندیِ حلقه (`random`).
     ...(typeof random === "function" ? { random: random as () => number } : {}),
     ...(lc !== undefined ? { clock: lc } : {}),
+    ...(onEvent !== undefined ? { onEvent } : {}),
   };
 }
 
 const storeOptions = (s: Enabled, clock: RatePgStoreOptions["clock"]): RatePgStoreOptions => ({ clock, statementTimeoutMs: s.storeStatementTimeoutMs, ...(s.schema !== null ? { schema: s.schema } : {}) });
+
+// ───── لاگِ دبونس‌شدهٔ شکستِ دسته‌ها (ADR-0108) ─────
+/**
+
+ * لاگِ دبونس‌شدهٔ شکستِ دسته‌های حلقهٔ نگهداشتِ ذخیرهٔ نرخ (ADR-0108). ورودی: رویدادهای `onEvent`ِ حلقه (`PurgeLoopEvent`)؛ خروجی: رویدادهای
+ * `purge.loop.*` ی بوت. تا پیش از این، شکستِ پیاپی فقط در پروب دیده می‌شد و **هیچ لاگی** نداشت.
+ *  - **دبونس:** شکستِ ۱ و ۲ بی‌صداست (یک پرشِ گذرا نباید لاگ بسازد). لاگ در شکستِ پیاپیِ شمارهٔ `T` (= ۳، هم‌آستانهٔ `LOOP_FAILING`ِ پروب)،
+ *    سپس `2T`، `4T`، … می‌آید؛ حجمِ لاگ در یک خرابیِ بی‌پایان **لگاریتمی** است (نه یک خط به‌ازای هر دور، حتی با پس‌روی ۵ دقیقه‌ای).
+ *  - **بازیابی:** `purge.loop.recovered` فقط اگر در همان دورهٔ شکست حداقل یک `failing` لاگ شده بود؛ شکستِ گذرای زیرِ آستانه بی‌لاگ می‌آید و می‌رود.
+ *    هر دوره دقیقاً یک بازیابی دارد و موفقیت شمارنده را صفر می‌کند.
+ *  - **halted:** توقفِ زمان‌بندی (`SCHEDULE_FAILED`) هر بار لاگ می‌شود (نادر و همیشه نیازمندِ اقدام است؛ دبونس ندارد).
+ *  - **ورودیِ بی‌اعتماد:** شکلِ رویداد و کدها دوباره سنجیده می‌شوند (کدِ نامعتبر ⇒ `UNKNOWN`، SQLSTATE نامعتبر ⇒ `null`)، پرتابِ هر چیز بلعیده می‌شود.
+ *    ساعت فقط برای فاصله‌ها (`sinceLastSuccessMs`/`downMs`) است و هرگز دبونس را تعیین نمی‌کند؛ ساعتِ بد ⇒ `null`.
+ *  - هرگز متنِ خطا/کلید/SQL نمی‌گیرد؛ فقط کدِ بسته، SQLSTATE و عدد.
+ */
+type FailingEvent = Extract<PurgeBootstrapEvent, { type: "purge.loop.failing" }>;
+
+/** شکستِ پیاپیِ نخستین لاگ؛ ثابتِ کد (همان منطقِ `FAILING_THRESHOLD` ی پروب، ADR-0106). */
+const FAILURE_LOG_FIRST_AT = 3;
+const FAILURE_CODE = /^[A-Z_]{1,32}$/;
+const PG_SQLSTATE = /^[0-9A-Z]{5}$/;
+
+const saturatingCount = (n: number): number => (n >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : n);
+
+function readLogClock(clock: unknown): number | null {
+  try {
+    const now = typeof clock === "object" && clock !== null ? (clock as { now?: unknown }).now : undefined;
+    if (typeof now !== "function") return null;
+    const v: unknown = (now as () => unknown).call(clock);
+    return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+const elapsed = (later: number | null, earlier: number | null): number | null => (later !== null && earlier !== null && later >= earlier ? later - earlier : null);
+
+/** `emit` نمی‌پرتابد (بوت آن را بسته می‌کند)؛ بازگشتی تابعی است که هرگز نمی‌پرتابد. */
+export function createPurgeFailureLog(deps: Readonly<{ emit: (event: PurgeBootstrapEvent) => void; clock: unknown }>): (event: unknown) => void {
+  const { emit, clock } = deps;
+  let streak = 0;
+  let nextLogAt = FAILURE_LOG_FIRST_AT;
+  let logged = false;
+  let firstFailureAtMs: number | null = null;
+  let lastSuccessAtMs: number | null = null;
+
+  const reset = (): void => {
+    streak = 0;
+    nextLogAt = FAILURE_LOG_FIRST_AT;
+    logged = false;
+    firstFailureAtMs = null;
+  };
+
+  const onFailure = (code: unknown, pgCode: unknown): void => {
+    streak = saturatingCount(streak + 1);
+    const t = readLogClock(clock);
+    if (streak === 1) firstFailureAtMs = t;
+    if (streak < nextLogAt) return;
+    const event: FailingEvent = Object.freeze({
+      type: "purge.loop.failing" as const,
+      code: (typeof code === "string" && FAILURE_CODE.test(code) ? code : "UNKNOWN") as FailingEvent["code"],
+      pgCode: typeof pgCode === "string" && PG_SQLSTATE.test(pgCode) ? pgCode : null,
+      consecutiveFailures: streak,
+      sinceLastSuccessMs: elapsed(t, lastSuccessAtMs),
+    });
+    logged = true;
+    nextLogAt = nextLogAt > Number.MAX_SAFE_INTEGER / 2 ? Number.POSITIVE_INFINITY : nextLogAt * 2;
+    emit(event);
+  };
+
+  const onSuccess = (): void => {
+    const t = readLogClock(clock);
+    if (t !== null) lastSuccessAtMs = t;
+    if (logged) emit(Object.freeze({ type: "purge.loop.recovered" as const, failedBatches: streak, downMs: elapsed(t, firstFailureAtMs) }));
+    reset();
+  };
+
+  return (event: unknown): void => {
+    try {
+      if (typeof event !== "object" || event === null) return;
+      const e = event as Record<string, unknown>;
+      const type = e["type"];
+      if (type === "halted") {
+        if (e["reason"] === "SCHEDULE_FAILED") emit(Object.freeze({ type: "purge.loop.halted" as const, reason: "SCHEDULE_FAILED" as const }));
+        return;
+      }
+      if (type !== "batch") return;
+      const outcome = e["outcome"];
+      if (outcome === "ok") onSuccess();
+      else if (outcome === "failed" || outcome === "timed_out") onFailure(e["code"], e["pgCode"]);
+    } catch {
+      // لاگ هرگز حلقه را نمی‌شکند.
+    }
+  };
+}
 
 type Internals = Readonly<{ slotStore: unknown; emit: (e: PurgeBootstrapEvent) => void }>;
 
@@ -322,7 +418,9 @@ export async function startRatePurgeBootstrap(config: PurgeBootstrapConfig): Pro
       const made = createStore(db, sOpts);
       if (made.ok !== true) return await abort("DATABASE_UNAVAILABLE", [`rate-store:${String(made.error.code).replace(/[^A-Z_]/g, "?").slice(0, 32)}`]);
       store = made.value;
-      const l = createRatePurgeLoop(loopOptions(s, store, timer as PurgeLoopOptions["timer"], random, clock));
+      // لاگِ دبونس‌شدهٔ شکستِ دسته‌ها فقط روی حلقهٔ واقعی (ADR-0108)؛ حلقهٔ آزمایشیِ هرگز-شروع‌نشده رویدادی ندارد.
+      const failureLog = createPurgeFailureLog({ emit: (e) => emit(e), clock });
+      const l = createRatePurgeLoop(loopOptions(s, store, timer as PurgeLoopOptions["timer"], random, clock, failureLog));
       if (!l.ok) return await abort("INVALID_CONFIG", l.error.issues.map(issueName));
       loop = l.value;
     } catch {

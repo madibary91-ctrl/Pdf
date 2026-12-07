@@ -48,7 +48,29 @@ export type PurgeLoopOptions = Readonly<{
   random?: () => number;
   /** ساعتِ اختیاری برای مهرِ زمانِ `status()` (ADR-0107)؛ نبودن ⇒ `lastSuccessAtMs`/`dueAtMs` اصلاً در وضعیت نمی‌آیند. */
   clock?: PurgeClock;
+  /**
+   * شنوندهٔ **اختیاریِ** رویدادهای حلقه (ADR-0108): پس از هر دستهٔ پایان‌یافته (`batch`) و پس از توقفِ زمان‌بندی (`halted`) صدا زده می‌شود.
+   * **همیشه پس از آن‌که وضعیت و زمان‌بندیِ بعدی کامل شد** (شنونده می‌تواند `stop()`/`start()` بزند) و هرگز رفتارِ حلقه را عوض نمی‌کند:
+   * پرتاب و وعدهٔ ردشده بلعیده می‌شوند، مقدارِ بازگشتی نادیده است و حلقه منتظرش نمی‌ماند. نبودن ⇒ رفتارِ دقیقاً مثلِ پیش.
+   */
+  onEvent?: (event: PurgeLoopEvent) => unknown;
 }>;
+
+/**
+ * رویدادِ بستهٔ حلقه (ADR-0108)؛ فقط کدهای بسته و شمارنده — هرگز متنِ خطا/کلید/SQL.
+ * - `batch`: یک دسته تمام شد؛ `consecutiveFailures` پس از همین دسته (در موفقیت ۰). دستهٔ رهاشده‌ای که نتیجه‌اش دیر می‌رسد رویداد **نمی‌دهد** (`attempt.done`).
+ * - `halted`: زمان‌بندی شکست خورد و حلقه خاموش شد (همان `haltReason` ی `status()`)؛ **پس از** رویدادِ `batch`ِ همان لحظه می‌آید.
+ */
+export type PurgeLoopEvent =
+  | Readonly<{
+      type: "batch";
+      outcome: PurgeOutcome;
+      code: PurgeFailureCode | null;
+      pgCode: string | null;
+      count: number;
+      consecutiveFailures: number;
+    }>
+  | Readonly<{ type: "halted"; reason: "SCHEDULE_FAILED" }>;
 
 export type PurgeConfigError = Readonly<{ code: "INVALID_CONFIG"; message: string; issues: readonly string[] }>;
 export type PurgeResult<T> = Readonly<{ ok: true; value: T }> | Readonly<{ ok: false; error: PurgeConfigError }>;

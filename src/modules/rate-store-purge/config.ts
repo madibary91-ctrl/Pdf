@@ -35,6 +35,7 @@ const KEYS = [
   "jitterRatio",
   "random",
   "clock",
+  "onEvent",
 ] as const;
 
 export type ParsedOptions = Readonly<{
@@ -44,6 +45,8 @@ export type ParsedOptions = Readonly<{
   random: () => unknown;
   /** ساعتِ اختیاری؛ نبودن ⇒ `null` (فیلدهای مهرِ زمان اصلاً در `status()` نمی‌آیند). */
   now: (() => unknown) | null;
+  /** شنوندهٔ اختیاریِ رویدادها (ADR-0108)؛ نبودن ⇒ `null`. با `this`ِ `undefined` صدا زده می‌شود. */
+  onEvent: ((event: unknown) => unknown) | null;
   intervalMs: number;
   attemptDeadlineMs: number;
   batchLimit: number;
@@ -131,6 +134,9 @@ export function parseOptions(options: unknown): { ok: true; value: ParsedOptions
   const clock = got["clock"];
   const nowFn = clock === undefined ? undefined : member(clock, "now");
   if (clock !== undefined && typeof nowFn !== "function") issues.push("clock");
+  // شنوندهٔ اختیاری (ADR-0108): نبودن مجاز؛ حضورِ غیرتابع (حتی `null`) شکستِ بسته است نه «بی‌شنونده».
+  const onEvent = got["onEvent"];
+  if (onEvent !== undefined && typeof onEvent !== "function") issues.push("onEvent");
 
   if (attemptDeadlineMs !== undefined && storeTimeout !== undefined && storeTimeout * L.statementsPerAttempt > attemptDeadlineMs) {
     issues.push("relation:3*storeStatementTimeoutMs<=attemptDeadlineMs");
@@ -151,6 +157,7 @@ export function parseOptions(options: unknown): { ok: true; value: ParsedOptions
       cancel: (h: unknown) => void fnCancel.call(timer, h),
       random: () => fnRandom.call(undefined),
       now: fnNow === undefined ? null : () => fnNow.call(clock),
+      onEvent: typeof onEvent === "function" ? (e: unknown) => (onEvent as (event: unknown) => unknown).call(undefined, e) : null,
       intervalMs: intervalMs as number,
       attemptDeadlineMs: attemptDeadlineMs as number,
       batchLimit: batchLimit as number,

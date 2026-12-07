@@ -4,7 +4,7 @@
  * `createPgRateStore` ← `createRatePurgeLoop` ← singleton روی ظرفِ تزریقی ← خاموشیِ مرتب. هیچ‌چیزِ فرایندی (`process`، `Date`، `Math.random`،
  * `setTimeout`، `console`) را نمی‌شناسد؛ ساعت/زمان‌سنج/تصادف/سیگنال/لاگ همه از گلوی `src/instrumentation-rate-purge.ts` تزریق می‌شوند.
  */
-import type { PurgeStatus, PurgeTimer } from "@/modules/rate-store-purge";
+import type { PurgeFailureCode, PurgeStatus, PurgeTimer } from "@/modules/rate-store-purge";
 import type { PgRateStore, RatePgClock, RatePgResult, RatePgStoreOptions } from "@/modules/rate-store-pg";
 
 /** پیام‌ها و کدها فقط نامِ متغیر/گزینه و کدِ بسته‌اند، هرگز مقدار (حتی اگر رشتهٔ اتصال یا کلید در متغیرِ اشتباه باشد). */
@@ -51,7 +51,13 @@ export type PurgeBootstrapEvent =
   | Readonly<{ type: "purge.disabled" }>
   | Readonly<{ type: "purge.started"; created: boolean; signalsAttached: boolean }>
   | Readonly<{ type: "purge.failed"; code: PurgeBootstrapErrorCode; issues: readonly string[] }>
-  | Readonly<{ type: "purge.stopped"; trigger: PurgeStopTrigger; abandonedInFlight: boolean; released: boolean }>;
+  | Readonly<{ type: "purge.stopped"; trigger: PurgeStopTrigger; abandonedInFlight: boolean; released: boolean }>
+  /** شکستِ پیاپیِ دسته‌ها (دبونس‌شده: ۳، ۶، ۱۲، …؛ ADR-0108). `code` کدِ بستهٔ حلقه یا `UNKNOWN`؛ `pgCode` فقط SQLSTATEِ پنج‌نویسه. */
+  | Readonly<{ type: "purge.loop.failing"; code: PurgeFailureCode | "UNKNOWN"; pgCode: string | null; consecutiveFailures: number; sinceLastSuccessMs: number | null }>
+  /** فقط پس از دوره‌ای که `failing` لاگ شده بود؛ `downMs` از نخستین شکستِ دوره (یا `null` با ساعتِ بد). */
+  | Readonly<{ type: "purge.loop.recovered"; failedBatches: number; downMs: number | null }>
+  /** زمان‌بندیِ حلقه شکست خورد و حلقه خاموش است (نیازمندِ اقدام؛ بی‌دبونس). */
+  | Readonly<{ type: "purge.loop.halted"; reason: "SCHEDULE_FAILED" }>;
 
 export type PurgeHandleState = "starting" | "running" | "stopping" | "stopped";
 

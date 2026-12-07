@@ -7,6 +7,7 @@ export { PURGE_LIMITS } from "./config";
 export type {
   PurgeConfigError,
   PurgeFailureCode,
+  PurgeLoopEvent,
   PurgeLoopOptions,
   PurgeOutcome,
   PurgeResult,

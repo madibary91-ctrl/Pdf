@@ -12,6 +12,7 @@
 import { parseOptions } from "./config";
 import type {
   PurgeFailureCode,
+  PurgeLoopEvent,
   PurgeOutcome,
   PurgeResult,
   PurgeLoopOptions,
@@ -68,7 +69,7 @@ function classifyError(e: unknown): Classified {
 export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<RatePurgeLoop> {
   const parsed = parseOptions(options);
   if (!parsed.ok) return parsed;
-  const { purge, after, cancel, random, now, intervalMs, attemptDeadlineMs, batchLimit, maxBatchesPerRun, drainPauseMs, retryMs, maxRetryMs, jitterRatio } = parsed.value;
+  const { purge, after, cancel, random, now, onEvent, intervalMs, attemptDeadlineMs, batchLimit, maxBatchesPerRun, drainPauseMs, retryMs, maxRetryMs, jitterRatio } = parsed.value;
 
   let phase: PurgeState = "idle";
   let haltReason: "SCHEDULE_FAILED" | null = null;
@@ -93,6 +94,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
   let saturated = false;
   let lastSuccessAtMs: number | null = null;
   let dueAtMs: number | null = null;
+  let haltNotice = false;
 
   const safeCancel = (handle: unknown): void => {
     try {
@@ -131,12 +133,32 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     return Number.isSafeInteger(d) ? d : null;
   };
 
+  /** شنونده ورودیِ بی‌اعتماد است: پرتاب و وعدهٔ ردشده بلعیده می‌شوند و مقدارِ بازگشتی نادیده است (ADR-0108). */
+  const notify = (event: PurgeLoopEvent): void => {
+    if (onEvent === null) return;
+    try {
+      const r: unknown = onEvent(event);
+      if (typeof r === "object" && r !== null && typeof (r as { then?: unknown }).then === "function") {
+        (r as PromiseLike<unknown>).then(undefined, () => undefined);
+      }
+    } catch {
+      // شنونده خراب است؛ حلقه به آن وابسته نیست.
+    }
+  };
+  /** اعلانِ `halted` پس از اتمامِ کارِ جاری (نه میانِ `settle`) تا ترتیب «batch سپس halted» ثابت باشد. */
+  const flushHalt = (): void => {
+    if (!haltNotice) return;
+    haltNotice = false;
+    notify(Object.freeze({ type: "halted" as const, reason: "SCHEDULE_FAILED" as const }));
+  };
+
   const backoff = (n: number): number => Math.min(maxRetryMs, retryMs * 2 ** Math.min(Math.max(n - 1, 0), 30));
 
   const halt = (): void => {
     phase = "halted";
     haltReason = "SCHEDULE_FAILED";
     dueAtMs = null;
+    haltNotice = true;
   };
 
   /** پایانِ یک دور: شمارنده‌ها ثبت و صفر می‌شوند؛ `sat === null` ⇒ `saturated` دست‌نخورده. */
@@ -158,8 +180,24 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     resolve!(Object.freeze({ stopped: true, abandonedInFlight: abandoned }));
   }
 
+  /** رویداد فقط برای دسته‌ای که واقعاً تسویه شد (نتیجهٔ دیرهنگامِ دستهٔ رهاشده صدایی ندارد) و **پس از** کاملِ‌شدنِ وضعیت و زمان‌بندی. */
   function settle(attempt: Attempt, c: Classified, fromWatchdog: boolean): void {
     if (attempt.done) return;
+    settleCore(attempt, c, fromWatchdog);
+    notify(
+      Object.freeze({
+        type: "batch" as const,
+        outcome: c.outcome,
+        code: c.code,
+        pgCode: c.pg,
+        count: c.count,
+        consecutiveFailures: failures,
+      }),
+    );
+    flushHalt();
+  }
+
+  function settleCore(attempt: Attempt, c: Classified, fromWatchdog: boolean): void {
     attempt.done = true;
     if (!fromWatchdog) safeCancel(attempt.watchdog);
     inflight = null;
@@ -213,6 +251,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     if (phase !== "running" || mine !== generation) return;
     hasNext = false;
     if (!launch()) halt();
+    flushHalt();
   }
 
   /** نگهبانِ مهلت پیش از دسته بسته می‌شود تا هرگز دستهٔ بی‌نگهبان نداشته باشیم. */
@@ -243,6 +282,7 @@ export function createRatePurgeLoop(options: PurgeLoopOptions): PurgeResult<Rate
     runBatches = 0;
     if (!launch()) {
       halt();
+      flushHalt();
       return Object.freeze({ started: false, reason: "SCHEDULE_FAILED" });
     }
     return Object.freeze({ started: true });
