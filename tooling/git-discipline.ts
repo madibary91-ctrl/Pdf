@@ -168,6 +168,7 @@ export const HIGH_RISK_MODULES: readonly string[] = [
   "identity-http",
   "identity-web",
   "identity-env",
+  "identity-root",
   "identity-ratelimit",
   "rate-store-pg",
   "api",
