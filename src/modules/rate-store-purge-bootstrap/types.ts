@@ -57,7 +57,16 @@ export type PurgeBootstrapEvent =
   /** فقط پس از دوره‌ای که `failing` لاگ شده بود؛ `downMs` از نخستین شکستِ دوره (یا `null` با ساعتِ بد). */
   | Readonly<{ type: "purge.loop.recovered"; failedBatches: number; downMs: number | null }>
   /** زمان‌بندیِ حلقه شکست خورد و حلقه خاموش است (نیازمندِ اقدام؛ بی‌دبونس). */
-  | Readonly<{ type: "purge.loop.halted"; reason: "SCHEDULE_FAILED" }>;
+  | Readonly<{ type: "purge.loop.halted"; reason: "SCHEDULE_FAILED" }>
+  /**
+   * «زنده ولی ساکت» (ADR-0109): سررسیدِ پیشرفتِ حلقه بیش از ۳۰ ثانیه (هم‌مرزِ `STALE_GRACE_MS` ی پروب) گذشته. دبونس‌شده: بررسیِ ساکتِ ۱، ۲، ۴، ۸، …
+   * `consecutiveChecks` شمارِ بررسی‌های پیاپیِ ساکت؛ `lastSuccessAgeMs` از آخرین موفقیتِ حلقه (`null` اگر هنوز نبوده/ساعتِ بد).
+   */
+  | Readonly<{ type: "purge.loop.stalled"; overdueMs: number; lastSuccessAgeMs: number | null; consecutiveChecks: number }>
+  /** فقط پس از دوره‌ای که `stalled` لاگ شده بود؛ `staleForMs` از نخستین بررسیِ ساکت (`null` با ساعتِ بد). */
+  | Readonly<{ type: "purge.loop.unstalled"; staleChecks: number; staleForMs: number | null }>
+  /** ناظرِ کهنگی خودش ایستاد (نیازمندِ اقدام؛ بی‌دبونس): `SCHEDULE_FAILED` زمان‌سنج نپذیرفت، `NO_TIMING` حلقه مهرِ زمان گزارش نکرد. */
+  | Readonly<{ type: "purge.watch.halted"; reason: "SCHEDULE_FAILED" | "NO_TIMING" }>;
 
 export type PurgeHandleState = "starting" | "running" | "stopping" | "stopped";
 
@@ -99,6 +108,11 @@ export type PurgeBootstrapConfig = Readonly<{
   /** نبود/`false` ⇒ بدونِ خاموشیِ سیگنال‌محور (فقط `handle.stop()`). */
   signals?: PurgeSignalSource | false;
   log?: (event: PurgeBootstrapEvent) => unknown;
+  /**
+   * ناظرِ **اختیاریِ** کهنگی (ADR-0109): هر این‌قدر میلی‌ثانیه (عددِ صحیحِ ۱۰۰۰ تا ۳٬۶۰۰٬۰۰۰) `status()` ی حلقه را می‌سنجد و «زنده ولی ساکت» را لاگ می‌کند.
+   * نبود ⇒ هیچ زمان‌سنجِ اضافه‌ای نیست و رفتار مثلِ پیش؛ مقدارِ نامعتبر ⇒ `INVALID_CONFIG` (بی‌اتصال). با `timer`ِ همین پیکربندی کار می‌کند.
+   */
+  staleWatchEveryMs?: number;
   /** فقط برای آزمون (درز ساختِ ذخیره)؛ پیش‌فرض `createPgRateStore`. */
   createStore?: (db: unknown, options: RatePgStoreOptions) => RatePgResult<PgRateStore>;
 }>;

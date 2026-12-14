@@ -201,6 +201,141 @@ export function createPurgeFailureLog(deps: Readonly<{ emit: (event: PurgeBootst
   };
 }
 
+// ───── ناظرِ کهنگیِ «زنده ولی ساکت» (ADR-0109) ─────
+/**
+ * ناظرِ دوره‌ایِ کهنگی: هر `everyMs` یک بار `status()` ی حلقه را می‌خواند و اگر حلقهٔ `running` بیش از `STALE_LOG_GRACE_MS` از سررسیدِ پیشرفتش (`dueAtMs`)
+ * دیر کرده باشد، **لاگ** می‌کند — همان تعریفِ `LOOP_STALE` ی پروب (ADR-0107) ولی برای اپراتورِ بی‌پروب. تا پیش از این، حلقه‌ای که تایمرش گم شده بود
+ * (`consecutiveFailures=0`، بی‌رویداد) در لاگِ فرایند هیچ اثری نداشت.
+ *  - **تعریفِ کهنگی از خودِ حلقه می‌آید** (`observedAtMs − dueAtMs`، یک ساعت)؛ ناظر ساعتِ جدا ندارد و دو ساعتِ ناهم‌مقیاس را نمی‌سنجد.
+ *  - **دبونسِ شمارشی** مثلِ ADR-0108: بررسیِ ساکتِ ۱، ۲، ۴، ۸، … لاگ می‌شود (حجم لگاریتمی)؛ `unstalled` فقط پس از دوره‌ای که `stalled` لاگ شده بود.
+ *  - **فقط `running`:** idle/halted/stopping دلیلِ ریشه‌ایِ دیگری دارند؛ شمارنده را بی‌صدا صفر می‌کنند. مهرِ نامعتبر/`null` (ساعتِ همان لحظه خراب) ⇒ همان بررسی نادیده، نه ساکت و نه تازه.
+ *  - **شکست‌بسته و بی‌صدا نه:** زمان‌سنج نپذیرفت ⇒ `purge.watch.halted {SCHEDULE_FAILED}`؛ حلقه اصلاً مهرِ زمان نمی‌دهد ⇒ `{NO_TIMING}`؛ هر دو یک بار و ناظر می‌ایستد.
+ *  - هرگز نمی‌پرتابد، `stop()` بعد از آن هرگز رویداد/زمان‌بندی نمی‌دهد، و هیچ متنِ خطا/کلید لاگ نمی‌شود (فقط عدد).
+ */
+type StalledEvent = Extract<PurgeBootstrapEvent, { type: "purge.loop.stalled" }>;
+
+/** هم‌مقدارِ `STALE_GRACE_MS` ی ماژولِ پروب (آزمونِ tooling برابری را قفل می‌کند؛ ماژولِ بوت به پروب وابسته نیست). */
+export const STALE_LOG_GRACE_MS = 30_000;
+export const STALE_WATCH_MIN_MS = 1_000;
+export const STALE_WATCH_MAX_MS = 3_600_000;
+
+const isMs = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+export const isValidStaleWatchEvery = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= STALE_WATCH_MIN_MS && v <= STALE_WATCH_MAX_MS;
+
+type WatchDeps = Readonly<{ emit: (event: PurgeBootstrapEvent) => void; timer: PurgeLoopOptions["timer"]; read: () => unknown; everyMs: number }>;
+
+/** `emit` نمی‌پرتابد (بوت آن را بسته می‌کند)؛ `start`/`stop` هرگز نمی‌پرتابند و ایدمپوتنت‌اند. */
+export function createPurgeStaleWatch(deps: WatchDeps): Readonly<{ start: () => void; stop: () => void }> {
+  const { emit, timer, read, everyMs } = deps;
+  let started = false;
+  let stopped = false;
+  let handle: unknown = null;
+  let hasHandle = false;
+  let staleChecks = 0;
+  let nextLogAt = 1;
+  let logged = false;
+  let firstStaleAtMs: number | null = null;
+
+  const resetEpisode = (): void => {
+    staleChecks = 0;
+    nextLogAt = 1;
+    logged = false;
+    firstStaleAtMs = null;
+  };
+
+  const halt = (reason: "SCHEDULE_FAILED" | "NO_TIMING"): void => {
+    stopped = true;
+    try {
+      emit(Object.freeze({ type: "purge.watch.halted" as const, reason }));
+    } catch {
+      // `emit` قراردادی نمی‌پرتابد؛ کمربندِ دوم تا `start()` هرگز نپرتابد.
+    }
+  };
+
+  const check = (): void => {
+    let status: unknown;
+    try {
+      status = read();
+    } catch {
+      return; // خواندنِ وضعیت شکست خورد: «نمی‌دانم» ⇒ نه ساکت نه تازه.
+    }
+    if (typeof status !== "object" || status === null) return;
+    const st = status as Record<string, unknown>;
+    if (st["state"] !== "running") {
+      resetEpisode();
+      return;
+    }
+    if (!Object.hasOwn(st, "dueAtMs") || !Object.hasOwn(st, "observedAtMs") || !Object.hasOwn(st, "lastSuccessAtMs")) {
+      halt("NO_TIMING");
+      return;
+    }
+    const due = st["dueAtMs"];
+    const observed = st["observedAtMs"];
+    const last = st["lastSuccessAtMs"];
+    if (!isMs(due) || !isMs(observed)) return; // ساعتِ همان لحظه خراب بود.
+    const overdueMs = Math.max(0, observed - due);
+    if (overdueMs <= STALE_LOG_GRACE_MS) {
+      if (logged) emit(Object.freeze({ type: "purge.loop.unstalled" as const, staleChecks, staleForMs: elapsed(observed, firstStaleAtMs) }));
+      resetEpisode();
+      return;
+    }
+    staleChecks = saturatingCount(staleChecks + 1);
+    if (staleChecks === 1) firstStaleAtMs = observed;
+    if (staleChecks < nextLogAt) return;
+    const event: StalledEvent = Object.freeze({
+      type: "purge.loop.stalled" as const,
+      overdueMs,
+      lastSuccessAgeMs: isMs(last) ? Math.max(0, observed - last) : null,
+      consecutiveChecks: staleChecks,
+    });
+    logged = true;
+    nextLogAt = nextLogAt > Number.MAX_SAFE_INTEGER / 2 ? Number.POSITIVE_INFINITY : nextLogAt * 2;
+    emit(event);
+  };
+
+  const schedule = (): void => {
+    try {
+      handle = timer.after(tick, everyMs);
+      hasHandle = true;
+    } catch {
+      hasHandle = false;
+      halt("SCHEDULE_FAILED");
+    }
+  };
+
+  function tick(): void {
+    hasHandle = false;
+    handle = null;
+    if (stopped) return;
+    try {
+      check();
+    } catch {
+      // ناظر هرگز زمان‌سنج/حلقه را نمی‌شکند.
+    }
+    if (!stopped) schedule();
+  }
+
+  return Object.freeze({
+    start: (): void => {
+      if (started || stopped) return;
+      started = true;
+      schedule();
+    },
+    stop: (): void => {
+      stopped = true;
+      if (!hasHandle) return;
+      const h = handle;
+      hasHandle = false;
+      handle = null;
+      try {
+        timer.cancel(h);
+      } catch {
+        // برنداشتنِ زمان‌سنج خاموشی را نمی‌شکند.
+      }
+    },
+  });
+}
+
 type Internals = Readonly<{ slotStore: unknown; emit: (e: PurgeBootstrapEvent) => void }>;
 
 /** دستگیرهٔ یک بوت. `attach*` را فقط جریانِ بوتِ همین فایل صدا می‌زند. */
@@ -209,6 +344,7 @@ function createHandle(ctx: Internals) {
   let loop: RatePurgeLoop | null = null;
   let releaseLease: (() => unknown) | null = null;
   let detachSignals: () => void = () => undefined;
+  let stopWatch: () => void = () => undefined;
   let trigger: PurgeStopTrigger | null = null;
   let stopRequested = false;
   let teardownPromise: Promise<PurgeHandleStopResult> | null = null;
@@ -233,6 +369,7 @@ function createHandle(ctx: Internals) {
     state = "stopping";
     teardownPromise = (async (): Promise<PurgeHandleStopResult> => {
       detachSignals();
+      stopWatch(); // ناظرِ کهنگی پیش از ایستادنِ حلقه (در حالِ stopping نباید ساکت لاگ شود).
       let abandonedInFlight = false;
       const l = loop;
       if (l !== null) {
@@ -282,6 +419,9 @@ function createHandle(ctx: Internals) {
     },
     attachSignals: (d: () => void): void => {
       detachSignals = d;
+    },
+    attachWatch: (stop: () => void): void => {
+      stopWatch = stop;
     },
     markRunning: (): void => {
       if (state === "starting") state = "running";
@@ -338,6 +478,7 @@ export async function startRatePurgeBootstrap(config: PurgeBootstrapConfig): Pro
     const random = c["random"];
     const signals = c["signals"];
     const createStoreRaw = c["createStore"];
+    const staleEveryRaw = c["staleWatchEveryMs"];
     emit = makeEmit(c["log"]);
 
     // ۲) env.
@@ -372,6 +513,7 @@ export async function startRatePurgeBootstrap(config: PurgeBootstrapConfig): Pro
       const code = typeof dryStore === "object" && dryStore !== null && dryStore.ok === false && typeof dryStore.error === "object" && dryStore.error !== null ? String(dryStore.error.code).replace(/[^A-Z_]/g, "?").slice(0, 32) : "?";
       problems.push(`rate-store:${code} (RATE_PURGE_SCHEMA، ${ENV_STORE_STATEMENT_TIMEOUT_MS} یا ساعت)`);
     }
+    if (staleEveryRaw !== undefined && !isValidStaleWatchEvery(staleEveryRaw)) problems.push("staleWatchEveryMs");
     if (problems.length > 0) return finish(failed("INVALID_CONFIG", problems));
 
     // ۵) ادعای ظرف — همگام، پیش از هر await.
@@ -429,6 +571,12 @@ export async function startRatePurgeBootstrap(config: PurgeBootstrapConfig): Pro
     h.attachLoop(loop);
     const started = loop.start();
     if (!started.started) return await abort("START_FAILED", [started.reason]);
+    // ناظرِ کهنگی (ADR-0109): فقط با گزینهٔ صریح و فقط روی حلقهٔ واقعیِ شروع‌شده؛ با خاموشیِ دستگیره پیش از حلقه متوقف می‌شود.
+    if (isValidStaleWatchEvery(staleEveryRaw)) {
+      const w = createPurgeStaleWatch({ emit: (e) => emit(e), timer: timer as PurgeLoopOptions["timer"], read: () => loop.status(), everyMs: staleEveryRaw });
+      h.attachWatch(w.stop);
+      w.start();
+    }
 
     // ۸) سیگنال‌ها (غیرِ‌مرگبار: نصب‌نشدن فقط در رویداد دیده می‌شود).
     const sig = attachSignalListeners(signals, () => {

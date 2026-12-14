@@ -20,6 +20,8 @@ export async function registerRatePurge(): Promise<void> {
     clock: { now: () => Date.now() },
     random: () => Math.random(),
     signals: createNodeSignalSource(),
+    // ناظرِ کهنگیِ «زنده ولی ساکت» (ADR-0109): هر ۳۰ ثانیه؛ هم‌مقیاسِ تأخیرِ مجازِ پروب. تنها وقتی `RATE_PURGE_LOOP=on` است زمان‌سنجی ساخته می‌شود.
+    staleWatchEveryMs: 30_000,
     log: (event: PurgeBootstrapEvent) => console.log(JSON.stringify({ scope: "rate-purge", ...event })),
   });
   // منبعِ پروبِ `/api/health/rate-purge/*` (ADR-0106): انتشارش هرگز بوتِ سرور را نمی‌شکند؛ نصب‌نشدن ⇒ پروب unknown/۵۰۳.

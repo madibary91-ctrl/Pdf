@@ -25,7 +25,7 @@ RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock tim
 
 ## محدودیت‌ها (صادقانه)
 - **پروبِ سلامت آمد (برشِ ۰۱۰۵، ADR-0106) ولی پلتفرم به آن وصل نیست:** `/api/health/rate-purge/{live,startup,ready}` (ماژولِ `rate-purge-probe`) `status()` را با اعتبارسنجیِ سخت می‌خواند (گلوی `src/instrumentation-rate-purge-probe.ts` پس از بوت منبع را نصب می‌کند)؛ `/api/health`ی پایه هنوز به حلقه وصل نیست و «حلقهٔ زنده ولی ساکت» دیده نمی‌شود (`status()` زمانِ آخرین موفقیت ندارد).
-- **لاگِ شکستِ دسته‌ها دبونس‌شده است (ADR-0108)،** نه یک خط به‌ازای هر دسته: `purge.loop.failing` در شکستِ پیاپیِ ۳، ۶، ۱۲، … (نه ۱ و ۲). «ساکتِ زنده» (`LOOP_STALE`) هنوز فقط در پروب است.
+- **لاگِ شکستِ دسته‌ها دبونس‌شده است (ADR-0108)،** نه یک خط به‌ازای هر دسته: `purge.loop.failing` در شکستِ پیاپیِ ۳، ۶، ۱۲، … (نه ۱ و ۲). «ساکتِ زنده» با گزینهٔ اختیاریِ `staleWatchEveryMs` در لاگ هم دیدنی است (ADR-0109)؛ بی‌آن فقط در پروب (`LOOP_STALE`).
 - **اجارهٔ استخر تا خاموشیِ حلقه نگه داشته می‌شود:** با `SIGTERM` هم‌زمان میزبان‌های تسویه/سیاست و این حلقه خاموش می‌شوند؛ اگر حلقه آخرین اجاره‌دار باشد `pool.end()` را کسی صدا نمی‌زند (فرایند به‌هرحال با `exit` میزبان/Next تمام می‌شود). ترتیبِ خاموشیِ میان سه مصرف‌کننده تضمین نشده.
 - **`stop()` در حینِ `openDatabase` ی هرگز-تمام‌نشونده منتظر می‌ماند** (زمان‌سنجی برای بازکردنِ پایگاه نیست؛ `openSharedDatabase` فقط import پویا و اجارهٔ بی‌اتصال است).
 - **چند نمونهٔ سرور هر کدام حلقهٔ خود را دارند** (ADR-0104)؛ انتخابِ «یک نمونه» تصمیمِ بعدی است.
@@ -39,3 +39,10 @@ RATE_PURGE_STORE_STATEMENT_TIMEOUT_MS=2000    # الزامی: statement/lock tim
 
 ## لاگِ شکستِ دسته‌ها (ADR-0108)
 بوت به حلقهٔ **واقعی** (نه حلقهٔ آزمایشیِ اعتبارسنجی) `onEvent` می‌دهد و `createPurgeFailureLog` (داخلِ `bootstrap.ts`؛ فایلِ تازه نه، چون فهرستِ فایل‌های منبع با آزمون قفل است) آن را به سه رویدادِ بسته ترجمه می‌کند: `purge.loop.failing {code, pgCode, consecutiveFailures, sinceLastSuccessMs}` در شکستِ پیاپیِ `3·2^k` (لگاریتمی)، `purge.loop.recovered {failedBatches, downMs}` فقط پس از دوره‌ای که `failing` لاگ شده بود (یک بار)، و `purge.loop.halted {reason}` (بی‌دبونس). کدِ نامعتبر ⇒ `UNKNOWN`، SQLSTATE نامعتبر ⇒ `null`؛ ساعتِ بد فقط فاصله‌ها را `null` می‌کند و دبونس را عوض نمی‌کند؛ هیچ متنِ خطایی نمی‌آید. گلوی `instrumentation-rate-purge.ts` دست‌نخورده است و رویدادها را با `scope:"rate-purge"` چاپ می‌کند. آزمون: `failure-log.test.ts` + `tooling/rate-purge-failure-log.test.ts`.
+
+## ناظرِ کهنگی: «زنده ولی ساکت» در لاگ (ADR-0109)
+گزینهٔ **اختیاریِ** `staleWatchEveryMs` (عددِ صحیحِ ۱۰۰۰ تا ۳٬۶۰۰٬۰۰۰ میلی‌ثانیه؛ گلوی `instrumentation-rate-purge.ts` مقدارِ ۳۰٬۰۰۰ می‌دهد). نبودنش ⇒ هیچ زمان‌سنجِ اضافه؛ مقدارِ نامعتبر ⇒ `INVALID_CONFIG` با issueِ `staleWatchEveryMs` پیش از هر اتصال. ناظر (`createPurgeStaleWatch` داخلِ `bootstrap.ts`) با `timer`ِ همان پیکربندی هر `staleWatchEveryMs` یک بار `loop.status()` را می‌خواند (پس از `loop.start()` ی موفق و فقط برای حلقهٔ واقعی):
+- حلقهٔ `running` با `observedAtMs − dueAtMs > STALE_LOG_GRACE_MS` (۳۰٬۰۰۰؛ همان تعریفِ `LOOP_STALE`) ⇒ `purge.loop.stalled {overdueMs, lastSuccessAgeMs, consecutiveChecks}` در بررسیِ ساکتِ ۱، ۲، ۴، ۸، … (لگاریتمی)؛
+- بازگشت به تازه پس از `stalled` ⇒ یک `purge.loop.unstalled {staleChecks, staleForMs}`؛ خروجِ حلقه از `running` دوره را بی‌صدا می‌بندد؛
+- مهرِ نامعتبر/`null`، `read` پرتابگر ⇒ آن بررسی نادیده (نه ساکت، نه تازه)؛ زمان‌سنج نپذیرفت ⇒ `purge.watch.halted {SCHEDULE_FAILED}`؛ حلقهٔ `running` بی‌مهرِ زمان ⇒ `{NO_TIMING}`؛ هر دو یک‌بار و ناظر می‌ایستد؛
+- `stop()`/سیگنال ناظر را پیش از حلقه برمی‌دارد؛ ناظر هرگز رفتارِ حلقه را عوض نمی‌کند و هیچ متنِ خطایی لاگ نمی‌شود.
