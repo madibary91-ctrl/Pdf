@@ -32,12 +32,12 @@ describe("identity-http · مخزن", () => {
     expect(isHighRiskPath("src/modules/identity-http/cookie.ts")).toBe(true);
   });
 
-  it("هنوز به برنامه وصل نیست: هیچ فایلی بیرون از ماژول (src/app، ماژول‌های دیگر، instrumentation) آن را import نمی‌کند", () => {
+  it("فقط ریشهٔ ترکیبِ src/server/auth-root.ts در src بیرون از ماژول آن را import/نام می‌برد (ADR-0112؛ نه src/app، نه ماژول دیگر، نه instrumentation)", () => {
     const users = walk(join(ROOT, "src"))
       .map((p) => relative(ROOT, p).replace(/\\/g, "/"))
       .filter((p) => !p.startsWith("src/modules/identity-http/"))
       .filter((p) => /identity-http/.test(read(p)) && !p.endsWith("registry.ts"));
-    expect(users).toEqual([]);
+    expect(users).toEqual(["src/server/auth-root.ts"]);
   });
 
   it("هیچ ماژولِ دیگری به identity-http وابسته نیست (برشِ اتصال آگاهانه خواهد بود)", () => {

@@ -37,12 +37,12 @@ describe("identity-root · مخزن", () => {
     expect(isHighRiskPath("src/modules/identity-root/root.ts")).toBe(true);
   });
 
-  it("هنوز به برنامه وصل نیست: هیچ فایلی در src بیرون از ماژول آن را import/نام نمی‌برد", () => {
+  it("فقط ریشهٔ ترکیبِ src/server/auth-root.ts در src بیرون از ماژول آن را import/نام می‌برد (ADR-0112؛ نه src/app، نه ماژول دیگر، نه instrumentation)", () => {
     const users = walk(join(ROOT, "src"))
       .map((p) => relative(ROOT, p).replace(/\\/g, "/"))
       .filter((p) => !p.startsWith("src/modules/identity-root/") && !p.endsWith("registry.ts"))
       .filter((p) => /identity-root/.test(read(p)));
-    expect(users).toEqual([]);
+    expect(users).toEqual(["src/server/auth-root.ts"]);
   });
 
   it("هیچ ماژولِ دیگری به identity-root وابسته نیست (برشِ routeها آگاهانه خواهد بود)", () => {

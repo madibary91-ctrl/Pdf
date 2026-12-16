@@ -74,7 +74,7 @@ describe("identity-store-pg · مرزهای کد منبع", () => {
     for (const s of sources) expect(s.code, s.name).not.toMatch(/(codeMac|tokenHash)\s*(===|!==|==|!=)/);
   });
 
-  it("وابستگیِ یک‌طرفه: identity هرگز identity-store-pg را import نمی‌کند و هنوز هیچ ماژول/برنامهٔ دیگری آن را import نمی‌کند", () => {
+  it("وابستگیِ یک‌طرفه: identity هرگز identity-store-pg را import نمی‌کند و تنها ریشهٔ ترکیبِ src/server/auth-root.ts (ADR-0112) و CLIِ مهاجرت آن را import می‌کنند", () => {
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, e.name);
@@ -84,6 +84,6 @@ describe("identity-store-pg · مرزهای کد منبع", () => {
       return out;
     };
     const offenders = walk(join(ROOT, "src")).filter((f) => !f.startsWith(DIR) && !f.startsWith(join(ROOT, "src", "modules", "identity-migrate") + sep) && /identity-store-pg/.test(readFileSync(f, "utf8")) && !f.endsWith("registry.ts"));
-    expect(offenders.map((f) => f.slice(ROOT.length + 1))).toEqual([]);
+    expect(offenders.map((f) => f.slice(ROOT.length + 1).replace(/\\/g, "/"))).toEqual(["src/server/auth-root.ts"]);
   });
 });

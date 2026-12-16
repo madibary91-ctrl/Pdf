@@ -88,7 +88,7 @@ describe("tooling: ARCHITECTURE.md — جهش روی سندِ واقعی (نگه
 
   it("وصل‌کردنِ ماژولِ «وصل نیست» به برنامه بی‌به‌روزکردنِ سند", () => {
     caught(DOC, { ...FACTS, externalImporters: { ...FACTS.externalImporters, ledger: ["src/app/x/route.ts"] } }, "wiring");
-    caught(DOC, { ...FACTS, externalImporters: { ...FACTS.externalImporters, "identity-web": ["src/app/api/auth/route.ts"] } }, "wiring");
+    caught(DOC, { ...FACTS, externalImporters: { ...FACTS.externalImporters, "identity-ratelimit": ["src/app/api/auth/route.ts"] } }, "wiring");
   });
 
   it("ماژولِ تازه‌ای که در سند نیامده", () => {

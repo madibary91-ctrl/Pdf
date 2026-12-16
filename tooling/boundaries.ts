@@ -18,6 +18,15 @@ export function extractImports(content: string): string[] {
   return out;
 }
 
+/**
+ * ریشهٔ ترکیبِ I/O (ADR-0112): فایل‌های `src/server` که اجازهٔ importِ عمیقِ **دقیقاً** این مسیرها را دارند. `identity/system`
+ * (`node:crypto` و `Date`) عمداً از `index` صادر نمی‌شود تا ماژولِ خالص ناخالص نشود؛ فقط ریشهٔ I/O آن را می‌گیرد.
+ * هر فایل/مسیرِ دیگر همچنان `deep-import` است (هیچ الگوی عام/wildcard ای نیست).
+ */
+export const COMPOSITION_ROOT_DEEP_IMPORTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "src/server/auth-root.ts": Object.freeze(["@/modules/identity/system"]),
+});
+
 const MODULE_IMPORT = /^@\/modules\/([^/]+)(\/.*)?$/;
 
 /** وابستگی‌هایی که ماژول «خالص» اجازه ندارد (I/O و فریم‌ورک). */
@@ -73,7 +82,8 @@ export function checkBoundaries(files: readonly SourceFile[], modules: readonly 
         const targetName = target[1] as string;
         // قاعدهٔ ۳: فقط رابط عمومی (index)
         if (target[2] && target[2] !== "/index") {
-          if (!(owner && owner === targetName)) {
+          const allowed = Object.prototype.hasOwnProperty.call(COMPOSITION_ROOT_DEEP_IMPORTS, path) && COMPOSITION_ROOT_DEEP_IMPORTS[path]?.includes(spec) === true;
+          if (!(owner && owner === targetName) && !allowed) {
             violations.push({ file: path, rule: "deep-import", detail: `import عمیق از ماژول دیگر: ${spec} (فقط @/modules/${targetName})` });
           }
           continue;

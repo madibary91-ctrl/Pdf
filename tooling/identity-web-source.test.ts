@@ -33,12 +33,12 @@ describe("identity-web · مخزن", () => {
     expect(isHighRiskPath("src/modules/identity-web/body.ts")).toBe(true);
   });
 
-  it("هنوز به برنامه وصل نیست: هیچ فایلی بیرون از ماژول (src/app، ماژول‌های دیگر، instrumentation) آن را import نمی‌کند", () => {
+  it("فقط ریشهٔ ترکیبِ src/server/auth-root.ts در src بیرون از ماژول آن را import/نام می‌برد (ADR-0112؛ نه src/app، نه ماژول دیگر، نه instrumentation)", () => {
     const users = walk(join(ROOT, "src"))
       .map((p) => relative(ROOT, p).replace(/\\/g, "/"))
       .filter((p) => !p.startsWith("src/modules/identity-web/") && !p.endsWith("registry.ts"))
       .filter((p) => /identity-web/.test(read(p)));
-    expect(users).toEqual([]);
+    expect(users).toEqual(["src/server/auth-root.ts"]);
   });
 
   it("هیچ ماژولِ دیگری به identity-web وابسته نیست (برشِ اتصال آگاهانه خواهد بود)", () => {
